@@ -12,9 +12,8 @@ and explicit approvals govern the task's scope.
 4. Evaluate mature low-level libraries before implementing specialized algorithms.
    Do not embed another complete editor or Office engine.
 5. Check dependency licensing, maintenance, security advisories, target support,
-   and compatibility. Pin resolved dependencies and keep lockfiles. The open-source preparation branch stages MPL-2.0 source licensing,
-   while third-party rights remain separate. The private `main` branch retains
-   its proprietary license until a separately approved public release.
+   and compatibility. Pin resolved dependencies and keep lockfiles. Graphe is
+   licensed under MPL-2.0; third-party rights remain separate.
    Review docs/OPEN_SOURCE_RELEASE.md and docs/COMMERCIAL_LICENSING_AUDIT.md
    before dependencies, bundled assets, or production distribution.
 6. Review existing relevant code against the new research, including public API

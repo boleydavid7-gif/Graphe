@@ -699,13 +699,9 @@ necessary.
 
 ## Licensing
 
-**Open-source preparation (private branch; not yet published).** The intended
-license for Graphe's application source and independent Rust Office Engine
-is the [Mozilla Public License 2.0](LICENSE), subject to unresolved
-[release readiness checks](docs/OPEN_SOURCE_RELEASE.md). The existing private
-production `main` branch remains proprietary until a release is approved,
-built and published. This branch is **not** a public-source grant or release
-announcement.
+Graphe's application source and independent Rust Office Engine are licensed
+under the [Mozilla Public License 2.0](LICENSE). Remaining release checks are in
+[the release checklist](docs/OPEN_SOURCE_RELEASE.md).
 
 Third-party dependencies, bundled OFL fonts, external test fixtures, and
 Graphe/ProairetOS trademarks retain their own rights. See [Notices](NOTICE.md),

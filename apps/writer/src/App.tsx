@@ -16,6 +16,7 @@ import formatLicensesUrl from '../../../crates/office-formats/THIRD_PARTY_NOTICE
 import fontLoadingLicensesUrl from '../../../crates/office-layout/THIRD_PARTY_NOTICES.txt?url';
 import imageLicensesUrl from '../../../crates/office-core/THIRD_PARTY_NOTICES.txt?url';
 import grapheLicenseUrl from '../../../LICENSE?url';
+import softwareNoticesUrl from '../THIRD_PARTY_NOTICES.txt?url';
 
 function safeHyperlink(value: string): boolean {
   // Explicit ASCII control rejection matches the Rust URL validation contract.
@@ -2097,8 +2098,8 @@ export default function App() {
       </div>
       <section className="about-graphe-section" aria-label="Copyright and ownership">
         <h3>Copyright and ownership</h3>
-        <p>© 2026 David Boley. All rights reserved.</p>
-        <p>Graphe is proprietary software distributed under the Proairetos brand. It is free to use for personal and commercial work. Your documents and original content remain yours.</p>
+        <p>© 2026 David Boley</p>
+        <p>Graphe is open-source software under the Mozilla Public License 2.0. The Graphe and Proairetos names and logos are not covered by that license. Your documents and original content remain yours.</p>
       </section>
       <section className="about-graphe-section" aria-label="Font substitutions">
         <h3>Fonts and compatibility</h3>
@@ -2114,6 +2115,8 @@ export default function App() {
         <a href={formatLicensesUrl} target="_blank" rel="noopener noreferrer">Third-party format library notices</a>
         <a href={fontLoadingLicensesUrl} target="_blank" rel="noopener noreferrer">Font loading library notices</a>
         <a href={imageLicensesUrl} target="_blank" rel="noopener noreferrer">Image library notices</a>
+        <a href={softwareNoticesUrl} target="_blank" rel="noopener noreferrer">All third-party software notices</a>
+        <a href="https://github.com/boleydavid7-gif/Graphe" target="_blank" rel="noopener noreferrer">Source code</a>
         <p>Third-party components retain their respective licenses.</p>
       </section>
       <div className="dialog-actions"><button className="primary-button" onClick={() => setAboutOpen(false)}>Done</button></div>

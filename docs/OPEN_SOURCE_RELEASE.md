@@ -1,5 +1,11 @@
 # Graphe open-source release preparation
 
+> **Update, 2026-12-28:** the owner chose open source (MPL-2.0). The repository is
+> already public with its full history, so the private, clean-history plan below no
+> longer describes the current state. A pattern scan of all fetched history found no
+> credentials. A generated notice file now ships with the app. Copyright and asset
+> provenance and the rclip author's confirmation remain open.
+
 **Status:** NOT PUBLIC / NOT CLEARED. This page is the publication gate for a proposed
 **complete Graphe app and independent Rust Office Engine** open-source release under MPL 2.0.
 It does **not** include the wider ProairetOS source.
