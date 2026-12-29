@@ -9340,7 +9340,7 @@ OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
 IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
-===== serde_json@1.0.154: LICENSE-APACHE [sha256:62c7a1e35f56406896d7aa7ca52d0cc0d272ac022b5d2796e7d6905db8a3636a] =====
+===== serde_json@1.0.157: LICENSE-APACHE [sha256:62c7a1e35f56406896d7aa7ca52d0cc0d272ac022b5d2796e7d6905db8a3636a] =====
                               Apache License
                         Version 2.0, January 2004
                      http://www.apache.org/licenses/
@@ -9518,7 +9518,7 @@ TERMS AND CONDITIONS FOR USE, REPRODUCTION, AND DISTRIBUTION
 
 END OF TERMS AND CONDITIONS
 
-===== serde_json@1.0.154: LICENSE-MIT [sha256:23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3] =====
+===== serde_json@1.0.157: LICENSE-MIT [sha256:23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3] =====
 Permission is hereby granted, free of charge, to any
 person obtaining a copy of this software and associated
 documentation files (the "Software"), to deal in the
