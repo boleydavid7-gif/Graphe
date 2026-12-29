@@ -1545,7 +1545,7 @@ export default function App() {
             triggerLabel={formatState?.fontFamily
               ? fontVisualLabel(commonFontSubstitute(formatState.fontFamily) ?? formatState.fontFamily)
               : currentFontName}
-            triggerFont={bundledFontPreview(formatState?.fontFamily)} items={fontChoices}
+            triggerFont={formatState ? bundledFontPreview(formatState.fontFamily) : undefined} items={fontChoices}
             selected={formatState?.fontFamily ?? ''}
             onChoose={(family) => format({ type: 'format_character', fontFamily: family }, false)}
             disabled={unavailable} />
@@ -1770,7 +1770,7 @@ export default function App() {
           triggerLabel={formatState?.fontFamily
             ? fontVisualLabel(commonFontSubstitute(formatState.fontFamily) ?? formatState.fontFamily)
             : currentFontName}
-          triggerFont={bundledFontPreview(formatState?.fontFamily)} items={fontChoices}
+          triggerFont={formatState ? bundledFontPreview(formatState.fontFamily) : undefined} items={fontChoices}
           selected={formatState?.fontFamily ?? ''}
           onChoose={(family) => format({ type: 'format_character', fontFamily: family }, false)}
           disabled={unavailable} />

@@ -20,4 +20,5 @@ test('built entry references root assets for the standalone Writer Worker', { sk
   for (const asset of assets) assert.ok(asset.startsWith('/assets/'), `Unexpected standalone asset path: ${asset}`);
   const files = readdirSync(join(root, 'dist', 'assets'));
   assert.ok(files.some((name) => name.endsWith('.wasm')), 'Production build must include the Rust WebAssembly asset');
+  assert.ok(files.some((name) => /^LICENSE-.+\.txt$/.test(name)), 'The license must be served as readable text');
 });

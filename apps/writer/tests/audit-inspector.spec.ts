@@ -107,7 +107,7 @@ test('Details inspector controls update Rust formatting, history, preview and sa
   expect(runtimeErrors).toEqual([]);
 });
 
-test('Formatting inspector is intentionally hidden on narrow layouts while the editor remains reachable', async ({ page }) => {
+test('an open formatting inspector becomes a dismissible sheet on narrow layouts and the editor stays usable', async ({ page }) => {
   await page.goto('/');
   await expect(page.getByRole('button', { name: 'Save', exact: true })).toBeEnabled();
   await readyPages(page);
@@ -115,14 +115,17 @@ test('Formatting inspector is intentionally hidden on narrow layouts while the e
   const inspector = page.getByRole('complementary', { name: 'Formatting inspector', exact: true });
   await expect(inspector).toBeVisible();
   await page.setViewportSize({ width: 390, height: 844 });
-  await expect(page.locator('#writer-inspector')).toBeHidden();
+  await expect(inspector).toBeVisible();
   await expect(page.locator('.inspector-toggle')).toBeHidden();
+  await inspector.getByRole('button', { name: 'Close formatting inspector', exact: true }).click();
+  await expect(inspector).toHaveCount(0);
   await focusEditor(page);
   await page.keyboard.insertText('Mobile editing remains available 👩🏽‍💻');
   await expect(page.getByRole('textbox', { name: 'Document content', exact: true })).toHaveText('Mobile editing remains available 👩🏽‍💻');
   await readyPages(page);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   await page.setViewportSize({ width: 1280, height: 720 });
+  await page.getByRole('button', { name: 'Details', exact: true }).click();
   await expect(inspector).toBeVisible();
   await inspector.getByRole('button', { name: 'Close formatting inspector', exact: true }).click();
   await expect(inspector).toHaveCount(0);

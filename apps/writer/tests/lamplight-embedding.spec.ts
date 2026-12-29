@@ -136,7 +136,7 @@ test('trusted parent theme updates chrome without changing paper or Rust page ge
   expect(await frame.locator('html').getAttribute('data-writer-appearance')).toBeNull();
   await theme(page);
   await expect(frame.locator('html')).toHaveAttribute('data-writer-appearance', 'dark');
-  await expect(frame.locator('.top-bar .identity')).toBeHidden();
+  await expect(frame.locator('.top-bar .identity')).toBeVisible();
   await expect(frame.locator('.top-bar')).toHaveCSS('background-color', 'rgb(56, 49, 41)');
   await theme(page, 'light', { ...tokens, card: '#eee8dc' });
   await expect(frame.locator('html')).toHaveAttribute('data-writer-appearance', 'light');

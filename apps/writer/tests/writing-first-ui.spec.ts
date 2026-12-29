@@ -38,8 +38,12 @@ test.describe('Graphe responsive Writing First UI', () => {
     await page.keyboard.insertText('Overview');
     const styles = page.getByRole('combobox', { name: 'Paragraph style', exact: true });
     await expect(styles.locator('option')).toContainText(['Paragraph', 'Heading 1', 'Heading 2', 'Heading 3']);
-    await styles.selectOption(JSON.stringify('graphe-heading:1'));
-    await expect(styles).not.toHaveValue(JSON.stringify('graphe-heading:1'));
+    // Use the visible picker: it moves focus out of the page, as a person's tap does,
+    // which brings the bottom tools back. The native select is only its hidden fallback.
+    await page.getByRole('button', { name: 'Browse styles with previews', exact: true }).click();
+    await page.getByRole('dialog', { name: 'Style previews', exact: true })
+      .getByRole('button', { name: /Heading 1/ }).click();
+    await expect(styles).not.toHaveValue('null');
     await page.getByRole('navigation', { name: 'Document tools', exact: true })
       .getByRole('button', { name: 'Outline' }).click();
     await expect(page.getByRole('complementary', { name: 'Document outline', exact: true })
