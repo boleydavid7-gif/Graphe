@@ -3,11 +3,10 @@ use crate::{
     wire::{BrowserSelection, Direction, FormatSummary, ParagraphView, Point},
 };
 use office_core::{
-    Alignment, Block, CharacterFormat, CharacterFormatPatch, GraphemeOffset, Id, LineSpacing,
-    HalfPoints, ListKind, NamedStyle, PageMargins, PageSize, Paragraph, ParagraphFormatPatch,
+    Alignment, Block, CharacterFormat, CharacterFormatPatch, GraphemeOffset, HalfPoints, Id,
+    LineSpacing, ListKind, NamedStyle, PageMargins, PageSize, Paragraph, ParagraphFormatPatch,
     ParagraphMetricsPatch, PropertyChange, Section, SectionProperties, TextCoordinates,
-    Transaction, Twips, Utf16Offset,
-    valid_hyperlink,
+    Transaction, Twips, Utf16Offset, valid_hyperlink,
 };
 
 /// Browser units grouped at the private command adapter boundary.
@@ -1196,7 +1195,6 @@ impl BrowserEngine {
         Ok(())
     }
 
-
     /// Lazily create a named heading and assign it in one core transaction.
     /// Existing imported style definitions are respected and never replaced.
     pub(super) fn apply_heading(
@@ -1208,13 +1206,27 @@ impl BrowserEngine {
             1 => ("Heading 1", 36, 240, 120),
             2 => ("Heading 2", 30, 200, 100),
             3 => ("Heading 3", 26, 160, 80),
-            _ => return Err(EngineError::new("invalid_command", "Heading level must be 1, 2 or 3.")),
+            _ => {
+                return Err(EngineError::new(
+                    "invalid_command",
+                    "Heading level must be 1, 2 or 3.",
+                ));
+            }
         };
-        let existing = self.session.document().styles().iter()
+        let existing = self
+            .session
+            .document()
+            .styles()
+            .iter()
             .find(|style| style.name.eq_ignore_ascii_case(name))
             .map(|style| style.id.clone());
-        let allocated = if existing.is_none() { Some(self.allocate_id()?) } else { None };
-        let style_id = existing.or_else(|| allocated.clone())
+        let allocated = if existing.is_none() {
+            Some(self.allocate_id()?)
+        } else {
+            None
+        };
+        let style_id = existing
+            .or_else(|| allocated.clone())
             .expect("existing or allocated named heading");
         let selected = self.current_selection(supplied)?;
         let mut transaction = self.session.begin_transaction();
