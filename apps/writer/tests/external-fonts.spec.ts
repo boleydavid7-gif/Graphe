@@ -57,10 +57,10 @@ async function saveLocal(page: Page) {
 }
 
 async function downloadCopy(page: Page, format: 'writer' | 'pdf') {
-  await documentAction(page, 'Save As…');
-  const dialog = page.getByRole('dialog', { name: 'Save As', exact: true });
-  await dialog.getByRole('combobox', { name: 'File format', exact: true }).selectOption(format);
-  const save = dialog.getByRole('button', { name: 'Save copy', exact: true });
+  await documentAction(page, 'Save as…');
+  const dialog = page.getByRole('dialog', { name: 'Save as', exact: true });
+  await dialog.getByRole('combobox', { name: 'Save as type', exact: true }).selectOption(format);
+  const save = dialog.getByRole('button', { name: 'Save', exact: true });
   await expect(save).toBeEnabled();
   const pending = page.waitForEvent('download');
   await save.click();
@@ -277,7 +277,7 @@ test('cached font startup preserves native document identity, Unicode page geome
   await page.reload();
   await expect(page.getByRole('button', { name: 'Save', exact: true })).toBeEnabled({ timeout: 30_000 });
   await documentAction(page, 'Open document');
-  const library = page.getByRole('dialog', { name: 'Open document', exact: true });
+  const library = page.getByRole('dialog', { name: 'Open', exact: true });
   await library.getByRole('button', { name: new RegExp(title) }).click();
   await expect(library).toHaveCount(0);
   await expect(editor(page)).toContainText('Paragraph 35');

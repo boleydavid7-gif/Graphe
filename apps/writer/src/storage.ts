@@ -38,7 +38,7 @@ export class StorageError extends Error {
 }
 
 /** Application limit, separate from the native Writer format specification. */
-export const MAX_STORED_DOCUMENT_BYTES = 5 * 1024 * 1024;
+export const MAX_STORED_DOCUMENT_BYTES = 32 * 1024 * 1024;
 const STORE = 'documents';
 // ECMAScript Date TimeClip range; metadata must be safe for ISO/UI formatting.
 const MAX_DATE_TIMESTAMP = 8_640_000_000_000_000;
@@ -261,7 +261,7 @@ export class WriterStorage {
       || !(document.bytes instanceof Uint8Array) || document.bytes.byteLength === 0
       || document.bytes.byteLength > MAX_STORED_DOCUMENT_BYTES
       || (expectedEtag !== null && (typeof expectedEtag !== 'string' || expectedEtag.length === 0))) {
-      throw new StorageError('invalid', 'This document cannot be saved locally. Writer documents must be at most 5 MiB.');
+      throw new StorageError('invalid', 'This document cannot be saved locally. Writer documents must be at most 32 MiB.');
     }
     if (!globalThis.crypto?.randomUUID) {
       throw new StorageError('unavailable', 'Safe local saving requires a secure browser context. Export a .writer copy instead.');

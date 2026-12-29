@@ -6,7 +6,7 @@ import { focusEditor, glyphPoint, readyPages } from './step7-test-helpers';
 // viewports and CDP touch do not establish physical iOS/Android keyboard behavior.
 const text = 'Main integration — Café e\u0301 👩🏽‍💻';
 const input = (page: Page) => page.getByRole('textbox', { name: 'Document content', exact: true });
-const saveDialog = (page: Page) => page.getByRole('dialog', { name: 'Save As', exact: true });
+const saveDialog = (page: Page) => page.getByRole('dialog', { name: 'Save as', exact: true });
 const tabs = ['Write', 'Insert', 'Layout', 'Review'] as const;
 
 async function activate(control: Locator, touch: boolean) {
@@ -40,10 +40,10 @@ async function indicatorMatchesActiveTab(page: Page) {
 async function openSaveAs(page: Page, touch: boolean) {
   const menu = page.locator('details.document-menu');
   await activate(menu.locator('summary'), touch);
-  await activate(menu.getByRole('button', { name: 'Save As…', exact: true }), touch);
+  await activate(menu.getByRole('button', { name: 'Save as…', exact: true }), touch);
   await expect(saveDialog(page)).toBeVisible();
-  await saveDialog(page).getByRole('combobox', { name: 'File format', exact: true }).selectOption('writer');
-  await expect(saveDialog(page).getByRole('button', { name: 'Save copy', exact: true })).toBeEnabled();
+  await saveDialog(page).getByRole('combobox', { name: 'Save as type', exact: true }).selectOption('writer');
+  await expect(saveDialog(page).getByRole('button', { name: 'Save', exact: true })).toBeEnabled();
 }
 
 async function compactCenteredDialog(page: Page) {
@@ -53,7 +53,7 @@ async function compactCenteredDialog(page: Page) {
   await expect(dialog).toHaveCSS('scale', 'none');
   await expect(dialog.getByRole('checkbox')).toHaveCount(0);
   await expect(dialog.getByRole('note', { name: 'Format warning', exact: true })).toHaveCount(0);
-  await expect(dialog.getByRole('button', { name: 'Save copy', exact: true })).toBeInViewport();
+  await expect(dialog.getByRole('button', { name: 'Save', exact: true })).toBeInViewport();
   await expect(dialog.getByRole('button', { name: 'Cancel', exact: true })).toBeInViewport();
   await expect.poll(async () => dialog.evaluate((element) => {
     const rect = element.getBoundingClientRect();
@@ -129,7 +129,7 @@ for (const touch of [false, true]) {
       await openSaveAs(page, touch);
       await compactCenteredDialog(page);
       const downloading = page.waitForEvent('download');
-      await activate(saveDialog(page).getByRole('button', { name: 'Save copy', exact: true }), touch);
+      await activate(saveDialog(page).getByRole('button', { name: 'Save', exact: true }), touch);
       const download = await downloading;
       expect(download.suggestedFilename()).toMatch(/\.writer$/);
       const path = await download.path();

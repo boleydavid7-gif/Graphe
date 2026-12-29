@@ -174,8 +174,36 @@ struct AssetWire {
     format: RasterFormat,
     bytes_base64: String,
 }
+thread_local! {
+    /// Base64 bytes left out while a document is only being measured.
+    static OMITTED: std::cell::Cell<Option<usize>> = const { std::cell::Cell::new(None) };
+}
+/// Runs `measure` with picture bytes left out of serialization and returns its
+/// result with the exact number of base64 bytes that were omitted. Base64 needs
+/// no JSON escaping, so the two lengths add up to the complete serialized size.
+pub(crate) fn without_image_bytes<T>(measure: impl FnOnce() -> T) -> (T, usize) {
+    struct Restore(Option<usize>);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            OMITTED.set(self.0);
+        }
+    }
+    let _restore = Restore(OMITTED.replace(Some(0)));
+    let result = measure();
+    let omitted = OMITTED.get().unwrap_or(0);
+    (result, omitted)
+}
 impl Serialize for ImageAsset {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        if let Some(omitted) = OMITTED.get() {
+            let encoded = self.original_bytes().len().div_ceil(3) * 4;
+            OMITTED.set(Some(omitted.saturating_add(encoded)));
+            return AssetWire {
+                format: self.format(),
+                bytes_base64: String::new(),
+            }
+            .serialize(serializer);
+        }
         AssetWire {
             format: self.format(),
             bytes_base64: STANDARD.encode(self.original_bytes()),

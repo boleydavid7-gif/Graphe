@@ -154,9 +154,9 @@ async function startPages(page: Page) {
   const menu = page.locator('details.document-menu');
   await menu.locator('summary').click();
   await menu.getByRole('button', { name: 'Open document', exact: true }).click();
-  const opening = page.getByRole('dialog', { name: 'Open document', exact: true });
+  const opening = page.getByRole('dialog', { name: 'Open', exact: true });
   const pending = page.waitForEvent('filechooser');
-  await opening.getByRole('button', { name: 'Open file…', exact: true }).click();
+  await opening.getByRole('button', { name: 'Browse…', exact: true }).click();
   await (await pending).setFiles({ name: 'Touch pages.writer', mimeType: 'application/octet-stream',
     buffer: Buffer.from(JSON.stringify(file)) });
   await expect(opening).toHaveCount(0);

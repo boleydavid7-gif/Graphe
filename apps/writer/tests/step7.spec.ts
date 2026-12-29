@@ -313,7 +313,7 @@ test('autosave conflicts preserve both tab versions and save a separate native c
   const before = await records(second);
   expect(before).toHaveLength(1);
   expect(text(before[0] as NativeRecord)).toBe('Original from first tab');
-  await second.getByRole('button', { name: 'Save a separate copy', exact: true }).click();
+  await second.getByRole('button', { name: 'Save a copy', exact: true }).click();
   await expect(second.locator('.save-state')).toHaveText('Saved on this device');
   const after = await records(second);
   expect(after).toHaveLength(2);
@@ -356,8 +356,8 @@ test('an old autosave completion cannot replace or mark a new document saved aft
   await page.keyboard.insertText('Old captured revision');
   await saveIsHeld(page);
   await page.getByRole('button', { name: 'New', exact: true }).click();
-  const guard = page.getByRole('dialog', { name: 'Save your changes?', exact: true });
-  await guard.getByRole('button', { name: 'Discard changes', exact: true }).click();
+  const guard = page.getByRole('dialog', { name: /^Save changes to / });
+  await guard.getByRole('button', { name: 'Don’t save', exact: true }).click();
   await expect(input(page)).toHaveText('');
   await title(page).fill('New independent document');
   await focusEditor(page);

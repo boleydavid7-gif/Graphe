@@ -321,7 +321,8 @@ The browser adapter applies these prototype resource limits:
 
 | Resource | Limit |
 | --- | --- |
-| Browser file input/output, including native source/base64 overhead | 5 MiB |
+| Opened DOCX, ODT, RTF or TXT file | 10 MiB |
+| Native Writer file, including the retained original and pictures as base64 | 32 MiB |
 | Paragraph text | 200,000 UTF-16 code units in total |
 | Paragraphs and sections | 2,000 each |
 | Text runs | 20,000 |
@@ -605,8 +606,8 @@ original. Core serialization does not interpret an original's foreign format;
 the corresponding adapter validates its contents before editable use.
 
 The core file budget is 32 MiB, with at most 16 MiB of original bytes, strict
-standard padded base64, and bounded source identification. Browser limits are
-smaller: the complete file, including retained source encoding, must fit 5 MiB.
+standard padded base64, and bounded source identification. The browser
+uses the same complete-file budget and opens imported files up to 10 MiB.
 
 Saving validates and serializes completely before creating a unique temporary
 file in the destination directory. It writes, flushes, and synchronizes that file,

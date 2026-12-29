@@ -22,9 +22,12 @@ app. Everything else is not supported yet and must not be presented as such.
    Unchanged paragraphs are not shaped again; the page receives only changed
    pages; documents over eight pages draw only pages near the viewport.
    Text color is available in the ribbon and formatting details.
-2. **Save to OneDrive, Google Drive and Dropbox from ProairetOS**, with the file
-   limit raised from 5 MiB to 10 MiB and pictures from 2 MiB to 8 MiB, after
-   measuring memory and autosave on large files.
+2. **Save to OneDrive, Google Drive and Dropbox from ProairetOS — built on
+   `feature/cloud-files`.** Inside ProairetOS, Save writes back to the file a
+   document came from and asks where the first time; ProairetOS checks that the
+   file has not changed and does the reading and writing, so this site never
+   holds a drive's sign-in. The standalone site saves to the device and exports,
+   as before. Files up to 10 MiB and pictures up to 8 MiB open.
 3. **Everyday writing.** Highlight, strikethrough, superscript and subscript; tab
    stops; pasting with formatting; format painter; print.
 4. **Navigator, formatting panel and workspace.** Headings, page thumbnails and
@@ -72,9 +75,31 @@ The whole path in Chromium (`benchmark-editor.mjs --mode browser --paragraphs 31
 An edit that adds or removes a line moves every later line, so its pages are all
 sent again: the slowest key was 114 ms at 42 pages and 266 ms at 69.
 
+## Measurements for step 2
+
+Release WASM in Node 22 on the development container, pictures of random noise
+(the worst case for size):
+
+| Document | Typing | Autosave bytes | Open Word file | Engine memory after |
+| --- | --- | --- | --- | --- |
+| One 12-megapixel, 4.4 MB picture | under 1 ms | 11.7 MB in 34 ms | 1.0 s | 292 MB |
+| Three pictures, 9.3 MB Word file | 1 ms | 24.9 MB in 72 ms | 1.5 s | 414 MB |
+
+Checking the size limit no longer encodes pictures on every edit. Above 4 MiB,
+autosave waits four times longer (3 s after typing, 20 s at most); Save and
+leaving the page do not wait. A phone's memory near these limits is not measured.
+
 ## Limits that remain
 
-- 200,000 characters, 2,000 paragraphs, 20 undo steps, 5 MiB files, 2 MiB pictures.
+- All pictures in a document together: 16 megapixels and 16 MiB. Two photos
+  straight from a phone's camera can exceed it.
+- Google Drive offers no conditional write: a change made in the moment between
+  the check and the save is not caught. OneDrive's check has not been tried
+  against the live service. All three drives keep earlier versions.
+- Closing a ProairetOS session window from its frame does not ask about changes
+  not yet saved to the drive; the document stays in this device's library.
+
+- 200,000 characters, 2,000 paragraphs, 20 undo steps, 10 MiB files, 8 MiB pictures.
 - The hidden input layer still holds every paragraph, and pagination still runs
   over the whole document, so typing cost still grows with length.
 - Page preview still draws every page.

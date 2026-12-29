@@ -58,22 +58,22 @@ function sample() {
 
 async function openFile(page: Page, format: Format, bytes: Buffer, filename: string) {
   await page.getByRole('button', { name: 'Open', exact: true }).click();
-  const dialog = page.getByRole('dialog', { name: 'Open document', exact: true });
+  const dialog = page.getByRole('dialog', { name: 'Open', exact: true });
   const pending = page.waitForEvent('filechooser');
-  await dialog.getByRole('button', { name: 'Open file…', exact: true }).click();
+  await dialog.getByRole('button', { name: 'Browse…', exact: true }).click();
   await (await pending).setFiles({ name: filename, mimeType: media[format], buffer: bytes });
   await expect(dialog).toHaveCount(0);
   await readyPages(page);
 }
 
 async function copy(page: Page, format: Format, filename: string, expectMeaningfulLoss = false) {
-  await documentAction(page, 'Save As…');
-  const dialog = page.getByRole('dialog', { name: 'Save As', exact: true });
-  await dialog.getByRole('combobox', { name: 'File format', exact: true }).selectOption(format);
-  await dialog.getByRole('textbox', { name: 'Filename', exact: true }).fill(filename);
+  await documentAction(page, 'Save as…');
+  const dialog = page.getByRole('dialog', { name: 'Save as', exact: true });
+  await dialog.getByRole('combobox', { name: 'Save as type', exact: true }).selectOption(format);
+  await dialog.getByRole('textbox', { name: 'File name', exact: true }).fill(filename);
   if (expectMeaningfulLoss) await expect(dialog.getByRole('note', { name: 'Format warning', exact: true })).toBeVisible();
   const pending = page.waitForEvent('download');
-  await dialog.getByRole('button', { name: 'Save copy', exact: true }).click();
+  await dialog.getByRole('button', { name: 'Save', exact: true }).click();
   const download = await pending;
   const path = await download.path();
   if (!path) throw new Error('Missing browser download');

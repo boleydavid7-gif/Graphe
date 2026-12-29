@@ -1,4 +1,8 @@
-import { announceFilesReady, canSaveToProairetos, requestProairetosSaveDialog, sendProairetosExport, type FilesOpenPayload } from './proairetosFilesBridge';
+import {
+  browseProairetosFiles, canSaveInPlace, canSaveToProairetos, failProairetosExport, maximumBytes,
+  reportFilesState, requestProairetosSaveDialog, SaveCanceled, saveToProairetos, sendProairetosExport, takeFilesOpen,
+  type FilesExportRequest,
+} from './proairetosFilesBridge';
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { EngineClient, EngineError } from './engine';
 import type { EditorSurfaceHandle } from './EditorSurface';
@@ -32,7 +36,7 @@ function safeHyperlink(value: string): boolean {
 }
 
 function message(error: unknown): string {
-  return error instanceof Error ? error.message : 'The operation could not be completed.';
+  return error instanceof Error ? error.message : 'That didn’t work. Try again.';
 }
 
 function Dialog({ title, children, onClose, busy = false, className }: {
@@ -277,6 +281,24 @@ function fileFormat(file: File): DocumentFormat {
   throw new Error('Choose a .writer, .docx, .odt, .rtf or .txt file. TXT supports UTF-8 or BOM-marked UTF-16. PDF is available for export only.');
 }
 
+interface FilesLink {
+  readonly sessionId: string;
+  readonly fileId: string;
+  readonly name: string;
+  readonly format: DocumentFormat;
+  readonly place: string;
+  /** The Rust revision that file holds. */
+  readonly revision: string;
+  /** Format warnings already confirmed for this file. */
+  readonly accepted: string;
+}
+
+function exportForFiles(client: EngineClient, format: DocumentFormat): { bytes: Uint8Array; warnings: string } {
+  const assessment = client.assessExport(format);
+  return { bytes: client.exportFormat(format, assessment.warnings.length > 0, assessment),
+    warnings: assessment.warnings.map((warning) => warning.message).join('\n') };
+}
+
 function formatName(format: string): string {
   return format === 'writer' ? 'Graphe' : format.toUpperCase();
 }
@@ -372,8 +394,9 @@ export default function App() {
     sessionId: string; urls: ReadonlyMap<string, string>;
   }>({ sessionId: '', urls: EMPTY_IMAGE_URLS });
   const pendingTableFocus = useRef(false);
-  const [proairetosFileId, setProairetosFileId] = useState<string | null>(null);
-  const proairetosSession = useRef<string | null>(null);
+  const [filesLink, setFilesLink] = useState<FilesLink | null>(null);
+  const filesLinkRef = useRef<FilesLink | null>(null);
+  const exportedCopy = useRef<{ sessionId: string; revision: string; format: DocumentFormat; warnings: string } | null>(null);
   const [activeTab, setActiveTab] = useState<'write' | 'insert' | 'layout' | 'review'>('write');
   const [inspectorOpen, setInspectorOpen] = useState(false);
   const [outlineOpen, setOutlineOpen] = useState(false);
@@ -928,10 +951,24 @@ export default function App() {
     setFindOpen(false);
   }
 
+  /** The ProairetOS file the open document came from or was last saved to. */
+  function linkedFile(): FilesLink | null {
+    const link = filesLinkRef.current;
+    return link && link.sessionId === viewRef.current?.sessionId ? link : null;
+  }
+
+  function linkFile(link: FilesLink | null) {
+    filesLinkRef.current = link;
+    setFilesLink(link);
+  }
+
   function guardReplacement(action: () => void | Promise<void>) {
     if (composing || busy) return;
-    if (dirtyRef.current) {
+    const link = linkedFile();
+    if (dirtyRef.current || (link && link.revision !== viewRef.current?.revision)) {
       pending.current = action;
+      // The person decides about these changes; a pending autosave must not decide first.
+      saveController.current?.cancelPending();
       setUnsavedDialog(true);
     } else void action();
   }
@@ -995,7 +1032,12 @@ export default function App() {
     });
   }
 
-  function importFile(file: File, filesId?: string) {
+  function linkOpened(next: WriterView, format: DocumentFormat, name?: string, from?: { fileId: string; place?: string }) {
+    linkFile(from ? { sessionId: next.sessionId, fileId: from.fileId, name: name ?? next.title, format,
+      place: from.place ?? 'ProairetOS Files', revision: next.revision, accepted: '' } : null);
+  }
+
+  function importFile(file: File, from?: { fileId: string; place?: string }) {
     guardReplacement(async () => {
       const active = engine.current;
       const local = storage.current;
@@ -1016,7 +1058,7 @@ export default function App() {
       try {
         selectedFormat = fileFormat(file);
         if (selectedFormat === 'pdf') throw new Error('PDF is export only. Open the editable Writer, DOCX, ODT, RTF or TXT source instead.');
-        if (file.size > 5 * 1024 * 1024) throw new Error('Writer opens files up to 5 MiB, including retained originals.');
+        if (file.size > maximumBytes(selectedFormat)) throw new Error(`Graphe opens ${formatName(selectedFormat)} files up to ${maximumBytes(selectedFormat) / 1024 / 1024} MB.`);
         const bytes = new Uint8Array(await file.arrayBuffer());
         checkOrigin();
         if (selectedFormat !== 'writer') {
@@ -1033,12 +1075,12 @@ export default function App() {
           candidate = null;
           replaceSession(next, { sessionId: next.sessionId, id: saved.id, etag: saved.etag },
             `${formatName(selectedFormat)} imported. ${next.originalSource ? 'The document and its exact original are' : 'The document is'} saved on this device.`);
-          if (filesId) { setProairetosFileId(filesId); proairetosSession.current = next.sessionId; }
+          linkOpened(next, selectedFormat, file.name, from);
           active.dispose();
         } else {
           const next = active.open(bytes);
           replaceSession(next, null, 'Imported Writer file. Save a local copy to keep it on this device.');
-          if (filesId) { setProairetosFileId(filesId); proairetosSession.current = next.sessionId; }
+          linkOpened(next, selectedFormat, file.name, from);
         }
       } catch (failure) {
         if (selectedFormat && selectedFormat !== 'writer' && failure instanceof EngineError
@@ -1054,40 +1096,98 @@ export default function App() {
     });
   }
 
+  const engineReady = view !== null;
   const importFileRef = useRef(importFile);
   useLayoutEffect(() => { importFileRef.current = importFile; });
   useEffect(() => {
-    const open = (event: Event) => {
-      const payload = (event as CustomEvent<FilesOpenPayload>).detail;
+    if (!engineReady) return;
+    const open = () => {
+      const payload = takeFilesOpen();
       if (!payload) return;
-      importFileRef.current(new File([payload.data], payload.name, { type: payload.mime }), payload.fileId);
+      importFileRef.current(new File([payload.data], payload.name, { type: payload.mime }), payload);
     };
     window.addEventListener('proairetos:files-open', open);
-    announceFilesReady();
+    open();
     return () => window.removeEventListener('proairetos:files-open', open);
-  }, []);
+  }, [engineReady]);
+
+  function openProairetosSaveAs(selectedFormat?: DocumentFormat, filename?: string) {
+    const client = engine.current;
+    const current = viewRef.current;
+    if (!client || !current || !documentOpen || composing || busy) return;
+    const link = linkedFile();
+    const sourceFormat = current.originalSource?.format;
+    const format = selectedFormat ?? link?.format
+      ?? FILE_FORMATS.find((item) => item.format === sourceFormat)?.format ?? (canSaveInPlace() ? 'docx' : 'writer');
+    const warnings: Record<string, string[]> = {};
+    for (const item of FILE_FORMATS) {
+      try { warnings[item.format] = client.assessExport(item.format).warnings.map((warning) => warning.message); }
+      catch (failure) { warnings[item.format] = [message(failure)]; }
+    }
+    exportedCopy.current = null;
+    void requestProairetosSaveDialog(filename ?? link?.name ?? safeFilename(current.title, format), format, warnings, link?.fileId)
+      .then((receipt) => {
+        const copy = exportedCopy.current;
+        const place = receipt.place ?? 'ProairetOS Files';
+        // A PDF is a copy to read; the document stays linked to its editable file.
+        if (copy && copy.format !== 'pdf' && viewRef.current?.sessionId === copy.sessionId) {
+          linkFile({ sessionId: copy.sessionId, fileId: receipt.fileId, name: receipt.name ?? safeFilename(current.title, copy.format),
+            format: copy.format, place, revision: copy.revision, accepted: copy.warnings });
+        }
+        setNotice(`Saved to ${place}.`);
+      })
+      .catch((failure) => { if (!(failure instanceof SaveCanceled)) setError(message(failure)); });
+  }
+
+  /** Save: this device first, then the file the document is linked to in ProairetOS. */
+  async function saveCommand(): Promise<boolean> {
+    const saved = await saveDocument();
+    const client = engine.current;
+    const current = viewRef.current;
+    if (!canSaveInPlace() || !client || !current || !documentOpenRef.current || compositionActive.current) return saved;
+    const link = linkedFile();
+    if (!link) { openProairetosSaveAs(); return saved; }
+    if (link.revision === current.revision && saved) { setNotice(`Saved to ${link.place}.`); return true; }
+    let exported: ReturnType<typeof exportForFiles>;
+    try { exported = exportForFiles(client, link.format); }
+    catch (failure) { setError(message(failure)); return false; }
+    // A format that leaves something out is confirmed once, in the Save As dialog.
+    if (exported.warnings !== '' && exported.warnings !== link.accepted) {
+      openProairetosSaveAs(link.format, link.name);
+      return saved;
+    }
+    setBusy(true);
+    setError('');
+    try {
+      const receipt = await saveToProairetos(link.name, link.format, exported.bytes, link.fileId);
+      if (linkedFile() !== link) return false;
+      const place = receipt.place ?? link.place;
+      linkFile({ ...link, fileId: receipt.fileId, name: receipt.name ?? link.name, place, revision: current.revision });
+      setNotice(`Saved to ${place}.`);
+      return true;
+    } catch (failure) {
+      setError(message(failure));
+      return false;
+    } finally { setBusy(false); }
+  }
 
   useEffect(() => {
-    const exportRequest = (event: MessageEvent) => {
-      if (event.source !== window.parent || !canSaveToProairetos()
-        || !['https://proairetos.com','https://research-and-development-proairetos.boleydavid7.workers.dev'].includes(event.origin)
-        || event.data?.type !== 'proairetos:files-export-request' || event.data.version !== 1) return;
-      const {requestId,name,format} = event.data;
-      if (typeof requestId !== 'string' || !/^[a-zA-Z0-9_-]{8,80}$/.test(requestId)
-        || typeof name !== 'string' || name.length > 120
-        || !['writer','docx','odt','rtf','txt','pdf'].includes(format)
-        || !name.toLowerCase().endsWith('.'+format)) return;
+    const exportRequest = (event: Event) => {
+      const { requestId, name, format } = (event as CustomEvent<FilesExportRequest>).detail;
       try {
-        if (!engine.current) throw new Error('Writer is not ready.');
-        const assessment=engine.current.assessExport(format as DocumentFormat);
-        const bytes=engine.current.exportFormat(format as DocumentFormat,assessment.warnings.length>0,assessment);
-        const session=viewRef.current?.sessionId;
-        const fileId=proairetosSession.current === session ? proairetosFileId : null;
-        sendProairetosExport(requestId,name,format,bytes,fileId ?? undefined);
-      } catch (failure) { setError(message(failure)); }
+        if (!engine.current || !documentOpenRef.current) throw new Error('No document is open.');
+        const { bytes, warnings } = exportForFiles(engine.current, format as DocumentFormat);
+        exportedCopy.current = { revision: viewRef.current?.revision ?? '', sessionId: viewRef.current?.sessionId ?? '', format: format as DocumentFormat, warnings };
+        sendProairetosExport(requestId, name, format, bytes, linkedFile()?.fileId);
+      } catch (failure) { failProairetosExport(requestId, message(failure)); }
     };
-    window.addEventListener('message',exportRequest);
-    return () => window.removeEventListener('message',exportRequest);
+    const saveRequest = () => void saveCommand();
+    window.addEventListener('proairetos:files-export', exportRequest);
+    window.addEventListener('proairetos:files-save', saveRequest);
+    return () => {
+      window.removeEventListener('proairetos:files-export', exportRequest);
+      window.removeEventListener('proairetos:files-save', saveRequest);
+    };
   });
 
   function exportWriterFile() {
@@ -1112,24 +1212,13 @@ export default function App() {
     const client = engine.current;
     const current = viewRef.current;
     if (!client || !current || !documentOpen || composing || busy) return;
+    if (canSaveToProairetos()) { openProairetosSaveAs(selectedFormat, filename); return; }
     const sourceFormat = current.originalSource?.format;
     const format = selectedFormat ?? FILE_FORMATS.find((item) => item.format === sourceFormat)?.format ?? 'writer';
     let assessment: ExportAssessment | null = null;
     let failureMessage = '';
     try { assessment = client.assessExport(format); }
     catch (failure) { failureMessage = message(failure); }
-    if (canSaveToProairetos()) {
-      const warnings: Record<string,string[]> = {};
-      for (const item of FILE_FORMATS) {
-        try { warnings[item.format] = client.assessExport(item.format).warnings.map((warning) => warning.message); }
-        catch (failure) { warnings[item.format] = [message(failure)]; }
-      }
-      const sourceId = proairetosSession.current === current.sessionId ? proairetosFileId : null;
-      void requestProairetosSaveDialog(filename ?? safeFilename(current.title,format),format,warnings,sourceId ?? undefined)
-        .then((id)=>{ if (viewRef.current?.sessionId === current.sessionId) {setProairetosFileId(id);proairetosSession.current=current.sessionId;} setNotice('Saved in ProairetOS Files.'); })
-        .catch((failure)=>{ if (message(failure) !== 'Save cancelled.') setError(message(failure)); });
-      return;
-    }
     rememberSaveAsFocus();
     setError('');
     setSaveAs({ format, filename: filename ?? safeFilename(current.title, format), assessment, error: failureMessage });
@@ -1200,7 +1289,7 @@ export default function App() {
     try {
       const bytes = engine.current.exportOriginal();
       download(new Blob([bytes.slice().buffer], { type: formatMediaType(source.format) }), source.filename);
-      setNotice('Exact original ready. Later edits are available through Save As and the local Writer save.');
+      setNotice('Exact original ready. Later edits are available through Save as and Save.');
     } catch (failure) { setError(message(failure)); }
   }
 
@@ -1214,6 +1303,12 @@ export default function App() {
       setDirty(false);
       setNotice('Document closed');
     });
+  }
+
+  function keepEditing() {
+    pending.current = null;
+    setUnsavedDialog(false);
+    saveController.current?.resume();
   }
 
   function finishPending() {
@@ -1234,7 +1329,7 @@ export default function App() {
       }
       if (event.key.toLowerCase() === 's') {
         event.preventDefault();
-        if (event.shiftKey) reviewSaveAs(); else void saveDocument();
+        if (event.shiftKey) reviewSaveAs(); else void saveCommand();
       }
       if (event.key.toLowerCase() === 'o') { event.preventDefault(); void showLibrary(); }
       if (event.key.toLowerCase() === 'f' && documentOpen && view) {
@@ -1281,7 +1376,7 @@ export default function App() {
     imageReadOrigin.current = null;
     if (!pendingImage) return;
     try {
-      if (file.size > 2 * 1024 * 1024) throw new Error('Choose a PNG or JPEG image of at most 2 MiB.');
+      if (file.size > 8 * 1024 * 1024) throw new Error('Choose a PNG or JPEG image of at most 8 MiB.');
       const bytes = new Uint8Array(await file.arrayBuffer());
       const current = viewRef.current;
       if (engine.current !== pendingImage.client || !current || !documentOpenRef.current || compositionActive.current
@@ -1421,12 +1516,19 @@ export default function App() {
   const wordCountLabel = documentOpen && view
     ? `${view.wordCount.toLocaleString()} ${view.wordCount === 1 ? 'word' : 'words'}`
     : null;
+  const openLink = filesLink && filesLink.sessionId === view?.sessionId ? filesLink : null;
+  const placeUpToDate = openLink !== null && openLink.revision === view?.revision;
   const saveLabel = !documentOpen ? 'No document open'
     : saveState.phase === 'error' ? 'Unsaved · autosave paused'
       : saveState.composing ? 'Composing · not saved'
         : saveState.phase === 'saving' ? 'Saving on this device…'
           : saveState.phase === 'pending' ? 'Unsaved changes · saving soon'
-            : dirty ? 'Unsaved changes' : savedLocally ? 'Saved on this device' : 'Not saved yet';
+            : dirty ? 'Unsaved changes'
+              : openLink ? placeUpToDate ? `Saved to ${openLink.place}` : `Changes not saved to ${openLink.place}`
+                : savedLocally ? 'Saved on this device' : 'Not saved yet';
+  const placeUnsaved = documentOpen && (dirty || (openLink !== null && !placeUpToDate));
+  const placeName = openLink?.name ?? view?.title ?? '';
+  useEffect(() => reportFilesState(placeUnsaved, placeName), [placeUnsaved, placeName]);
   return <div className="writer-app" onKeyDownCapture={(event) => {
     if ((event.metaKey || event.ctrlKey) && !event.shiftKey && !event.altKey
       && event.key.toLowerCase() === 'k' && !unavailable && !hyperlinkDialog && !paragraphDialog && !pageSetupDialog && !removeSectionDialog && !tableDialog && !imageDialog) {
@@ -1456,9 +1558,9 @@ export default function App() {
         <button className="desktop-action" disabled={!view || busy || composing} onClick={() => void showLibrary()}><WriterIcon name="open" /><span>Open</span></button>
         <button className="find-action" aria-label="Find" title="Find in document (Ctrl/⌘ F)" disabled={unavailable}
           onClick={openFind}><WriterIcon name="search" /></button>
-        <button className="device-save" aria-label="Save" title="Save on this device (Ctrl/⌘ S)" disabled={unavailable}
+        <button className="device-save" aria-label="Save" title={openLink ? `Save to ${openLink.place} (Ctrl/⌘ S)` : 'Save on this device (Ctrl/⌘ S)'} disabled={unavailable}
           onMouseDown={(event) => event.preventDefault()}
-          onClick={() => void saveDocument()}><WriterIcon name="save" /><span className="desktop-label">Save</span></button>
+          onClick={() => void saveCommand()}><WriterIcon name="save" /><span className="desktop-label">Save</span></button>
         <details className="document-menu" ref={documentMenu} onBlur={(event) => {
           // Safari can blur the summary without focusing the tapped button.
           // Closing on that ambiguous null target removes it before click.
@@ -1474,7 +1576,7 @@ export default function App() {
             <span className="menu-caption">This device</span>
             <button disabled={!view || busy || composing} onClick={() => documentAction(newDocument)}>New document</button>
             <button disabled={!view || busy || composing} onClick={() => documentAction(() => void showLibrary())}>Open document</button>
-            <button disabled={unavailable} onClick={() => documentAction(() => reviewSaveAs())}>Save As…</button>
+            <button disabled={unavailable} onClick={() => documentAction(() => reviewSaveAs())}>Save as…</button>
             <button disabled={unavailable} onClick={() => documentAction(exportFile)}>Export</button>
             <button disabled={unavailable} onClick={() => documentAction(exportWordFile)}>Export Word</button>
             {view?.originalSource && <button disabled={unavailable} onClick={() => documentAction(downloadOriginal)}>Download original</button>}
@@ -1672,7 +1774,7 @@ export default function App() {
       onClose={() => setFindOpen(false)} onFocusDocument={() => surface.current?.focus()}
       onRevealSelection={(next) => surface.current?.revealSelection?.(next)} /></div>}
     {visibleError && !unsavedDialog && library === null && <div className="error-banner" role="alert"><span>{visibleError}</span>
-      {saveConflict && <button onClick={() => void saveCopy()} disabled={busy}>Save a separate copy</button>}
+      {saveConflict && <button onClick={() => void saveCopy()} disabled={busy}>Save a copy</button>}
       {saveState.error && <button disabled={busy || composing} onClick={() => void saveDocument()}>Retry save</button>}
       {error && <button aria-label="Dismiss error" onClick={() => setError('')}>×</button>}</div>}
     {preparedExport && <aside className="prepared-export" aria-label="Prepared export">
@@ -1860,18 +1962,16 @@ export default function App() {
     </nav>
     <input ref={fileInput} type="file" accept={`.writer,.docx,.odt,.rtf,.txt,application/json,${DOCX_MEDIA_TYPE},application/vnd.oasis.opendocument.text,application/rtf,text/rtf,text/plain`} className="visually-hidden" tabIndex={-1} aria-label="Import Writer file"
       onChange={(event) => { const file = event.target.files?.[0]; event.target.value = ''; if (file) importFile(file); }} />
-    {library !== null && <Dialog title="Open document" onClose={() => setLibrary(null)} busy={busy}>
-      <p className="dialog-description">Open a document saved in this browser, or choose a Writer, DOCX, ODT, RTF or TXT file. TXT supports UTF-8 or BOM-marked UTF-16.</p>
+    {library !== null && <Dialog title="Open" onClose={() => setLibrary(null)} busy={busy}>
       {(visibleError || libraryProblems.length > 0) && <div className="dialog-error" role="alert">
         {visibleError && <p>{visibleError}</p>}
-        {libraryProblems.length > 0 && <><p>{libraryProblems.length} saved {libraryProblems.length === 1 ? 'document could' : 'documents could'} not be listed.
-          Their data remains on this device. Other documents can still be opened.</p>
+        {libraryProblems.length > 0 && <><p>{libraryProblems.length} saved {libraryProblems.length === 1 ? 'document' : 'documents'} couldn’t be read. {libraryProblems.length === 1 ? 'It is' : 'They are'} still on this device.</p>
           {libraryProblems.map((problem, index) => <p key={index}>{problem.message}</p>)}</>}
       </div>}
-      <div className="document-library">{library.length === 0 ? <p>{libraryProblems.length ? 'No readable saved documents.' : 'No saved documents yet.'}</p> : library.map((entry) => <button className="library-entry" key={entry.id} disabled={busy}
+      <div className="document-library">{library.length === 0 ? <p>{libraryProblems.length ? 'No documents could be read' : 'No saved documents'}</p> : library.map((entry) => <button className="library-entry" key={entry.id} disabled={busy}
         onClick={() => openSaved(entry.id)}><span>{entry.title || 'Untitled document'}</span><time dateTime={new Date(entry.updatedAt).toISOString()}>{new Date(entry.updatedAt).toLocaleString()}</time></button>)}</div>
-      <p className="storage-note">Browser storage can be cleared or evicted. Keep exported .writer files as backups.</p>
-      <div className="dialog-actions"><button disabled={busy} onClick={() => fileInput.current?.click()}>Open file…</button><button onClick={() => setLibrary(null)} disabled={busy}>Cancel</button></div>
+      <p className="storage-note">Clearing this site’s data deletes these documents.</p>
+      <div className="dialog-actions"><button onClick={() => setLibrary(null)} disabled={busy}>Cancel</button>{canSaveInPlace() && <button disabled={busy} onClick={() => { setLibrary(null); browseProairetosFiles(); }}>ProairetOS Files…</button>}<button className="primary-button" disabled={busy} onClick={() => fileInput.current?.click()}>Browse…</button></div>
     </Dialog>}
     {paragraphDialog && <Dialog title="Paragraph" className="save-copy-dialog paragraph-metrics-dialog"
       onClose={() => setParagraphDialog(null)} busy={busy}>
@@ -1934,7 +2034,7 @@ export default function App() {
       <form className="paragraph-metrics-form" onSubmit={(event) => { event.preventDefault(); submitPageSetup(); }}>
         <p className="paragraph-metrics-hint">
           Section {pageSetupDialog.section.sectionIndex + 1} of {pageSetupDialog.section.sectionCount}.
-          Applies only to this section. Text, tables and images stay in place.
+          Changes apply to this section only.
         </p>
         <fieldset>
           <legend>Paper</legend>
@@ -1980,17 +2080,16 @@ export default function App() {
         </div>
       </form>
     </Dialog>}
-    {removeSectionDialog && <Dialog title="Remove section break"
+    {removeSectionDialog && <Dialog title="Remove section break?"
       onClose={() => setRemoveSectionDialog(null)} busy={busy} className="save-copy-dialog">
       <p className="dialog-description">
-        Join section {removeSectionDialog.sectionNumber} with the preceding section.
-        All text, images and tables stay. The preceding section's page size, orientation
-        and margins will apply to the joined content.
+        Section {removeSectionDialog.sectionNumber} joins the section before it and takes its page size, orientation
+        and margins. The content isn’t changed.
       </p>
       {removeSectionDialog.error && <p className="dialog-error" role="alert">{removeSectionDialog.error}</p>}
       <div className="dialog-actions">
         <button onClick={() => setRemoveSectionDialog(null)}>Cancel</button>
-        <button className="primary-button" onClick={confirmRemoveSectionBreak}>Remove break</button>
+        <button className="primary-button" onClick={confirmRemoveSectionBreak}>Remove</button>
       </div>
     </Dialog>}
     <input ref={imageInput} type="file" className="visually-hidden" tabIndex={-1} aria-label="Insert image file"
@@ -2010,7 +2109,7 @@ export default function App() {
         </div>
         <label className="image-ratio"><input type="checkbox" checked={imageDialog.lock}
           onChange={(event) => setImageDialog({ ...imageDialog, lock: event.target.checked })} />Lock aspect ratio</label>
-        {imageDialog.lock && <p className="dialog-description">Height follows width when you apply the size.</p>}
+        {imageDialog.lock && <p className="dialog-description">The height changes with the width.</p>}
         <label htmlFor="image-alignment">Alignment</label>
         <select id="image-alignment" value={imageDialog.alignment} onChange={(event) => setImageDialog({ ...imageDialog,
           alignment: event.target.value as ImageView['alignment'] })}>
@@ -2019,8 +2118,8 @@ export default function App() {
         <label htmlFor="image-alt">Alt text</label>
         <textarea id="image-alt" rows={3} maxLength={8192} value={imageDialog.altText}
           onChange={(event) => setImageDialog({ ...imageDialog, altText: event.target.value })} />
-        <p className="dialog-description">{imageDialog.image.pixelWidth} × {imageDialog.image.pixelHeight} pixels. Native files retain original image bytes and metadata.</p>
-        {imageDialog.image.colorApproximation && <p className="save-copy-warning" role="note">The preview approximates this image’s color profile or precision. Native originals are retained.</p>}
+        <p className="dialog-description">{imageDialog.image.pixelWidth} × {imageDialog.image.pixelHeight} pixels. Graphe documents keep the original image and its metadata.</p>
+        {imageDialog.image.colorApproximation && <p className="save-copy-warning" role="note">Colors may look different here than in the original image.</p>}
         {error && <p className="dialog-error" role="alert">{error}</p>}
         <div className="dialog-actions"><button type="button" onClick={() => { setImageDialog(null); setError(''); }}>Cancel</button>
           <button type="submit" className="primary-button" disabled={unavailable}>Apply</button></div>
@@ -2036,26 +2135,26 @@ export default function App() {
           <input id="table-columns" type="number" inputMode="numeric" min={1} max={20} step={1} required
             value={tableDialog.columns} onChange={(event) => setTableDialog({ ...tableDialog, columns: Number(event.target.value) })} />
         </div>
-        <p className="dialog-description">Insert after the current paragraph. Use Tab and Shift+Tab to move between cells. Tables cannot be nested.</p>
+        <p className="dialog-description">The table is added after the current paragraph.</p>
         {error && <p role="alert" className="dialog-error">{error}</p>}
         <div className="dialog-actions">
           <button type="button" onClick={() => { setTableDialog(null); setError(''); }}>Cancel</button>
-          <button type="submit" className="primary-button" disabled={unavailable}>Insert table</button>
+          <button type="submit" className="primary-button" disabled={unavailable}>Insert</button>
         </div>
       </form>
     </Dialog>}
-    {hyperlinkDialog && <Dialog title={hyperlinkDialog.existing ? 'Edit hyperlink' : 'Insert hyperlink'}
+    {hyperlinkDialog && <Dialog title={hyperlinkDialog.existing ? 'Edit link' : 'Insert link'}
       onClose={() => { setHyperlinkDialog(null); setError(''); }} className="save-copy-dialog hyperlink-dialog">
       <form className="hyperlink-fields" onSubmit={(event) => { event.preventDefault(); submitHyperlink(); }}>
         <label htmlFor="hyperlink-label">Text to display</label>
         <input id="hyperlink-label" value={hyperlinkDialog.label} maxLength={2048}
           placeholder={hyperlinkDialog.existing ? 'Existing linked text' : 'Link text'}
           onChange={(event) => setHyperlinkDialog({ ...hyperlinkDialog, label: event.target.value })} />
-        <label htmlFor="hyperlink-address">Web address</label>
+        <label htmlFor="hyperlink-address">Address</label>
         <input id="hyperlink-address" inputMode="url" autoComplete="url" autoFocus
           value={hyperlinkDialog.url} maxLength={2048}
           onChange={(event) => setHyperlinkDialog({ ...hyperlinkDialog, url: event.target.value })} />
-        <p className="dialog-description">HTTP and HTTPS links only. Selecting text preserves its formatting.</p>
+        <p className="dialog-description">Links must start with http:// or https://.</p>
         {error && <p role="alert" className="dialog-error">{error}</p>}
         <div className="dialog-actions">
           {hyperlinkDialog.existing && <>
@@ -2066,17 +2165,17 @@ export default function App() {
             <button type="button" onClick={() => submitHyperlink(true)}>Remove link</button>
           </>}
           <button type="button" onClick={() => { setHyperlinkDialog(null); setError(''); }}>Cancel</button>
-          <button type="submit" className="primary-button">Apply link</button>
+          <button type="submit" className="primary-button">{hyperlinkDialog.existing ? 'Save' : 'Insert'}</button>
         </div>
       </form>
     </Dialog>}
-    {saveAs && <Dialog title="Save As" onClose={closeSaveAs} busy={busy} className="save-copy-dialog">
+    {saveAs && <Dialog title="Save as" onClose={closeSaveAs} busy={busy} className="save-copy-dialog">
       <form onSubmit={(event) => { event.preventDefault(); downloadSaveAs(); }}>
       <div className="save-as-fields">
-        <label htmlFor="save-as-filename">Filename</label>
+        <label htmlFor="save-as-filename">File name</label>
         <input id="save-as-filename" value={saveAs.filename} maxLength={120} disabled={busy}
           onChange={(event) => setSaveAs({ ...saveAs, filename: event.target.value })} />
-        <label htmlFor="save-as-format">File format</label>
+        <label htmlFor="save-as-format">Save as type</label>
         <select id="save-as-format" value={saveAs.format} disabled={busy}
           onChange={(event) => changeSaveAsFormat(event.target.value as DocumentFormat)}>
           {FILE_FORMATS.map((item) => <option key={item.format} value={item.format}>{item.label}</option>)}
@@ -2086,13 +2185,13 @@ export default function App() {
         {saveAs.assessment.warnings.map((warning) => warning.message).join(' ')}
       </p>}
       {saveAs.format === 'writer' && view?.originalSource && <p className="save-copy-hint" role="note" aria-label="Original included">
-        Includes the imported original, which may contain removed text.
+        This file also contains the original you opened, which may include text you deleted.
       </p>}
       {saveAs.error && <div className="dialog-error" role="alert"><p>{saveAs.error}</p>
-        <button type="button" disabled={busy} onClick={() => reviewSaveAs(saveAs.format, saveAs.filename)}>Review current document</button></div>}
+        <button type="button" disabled={busy} onClick={() => reviewSaveAs(saveAs.format, saveAs.filename)}>Try again</button></div>}
       <div className="dialog-actions"><button type="button" disabled={busy} onClick={closeSaveAs}>Cancel</button>
         <button type="submit" className="primary-button" disabled={busy || !saveAs.assessment}
-          aria-describedby={saveAs.assessment?.warnings.length ? 'save-copy-warning' : undefined}>Save copy</button></div>
+          aria-describedby={saveAs.assessment?.warnings.length ? 'save-copy-warning' : undefined}>Save</button></div>
       </form>
     </Dialog>}
     {aboutOpen && <Dialog title="About Graphe" onClose={() => setAboutOpen(false)} className="about-graphe-dialog">
@@ -2126,35 +2225,36 @@ export default function App() {
       </section>
       <div className="dialog-actions"><button className="primary-button" onClick={() => setAboutOpen(false)}>Done</button></div>
     </Dialog>}
-    {exportDisclosure && <Dialog title="Export Writer file" onClose={() => setExportDisclosure(false)}>
-      <p>This Writer file includes the preserved original {view?.originalSource ? formatName(view.originalSource.format) : 'document'}, {view?.originalSource?.filename}.</p>
-      <p>The original may contain text or metadata removed from your edited document, including removed images. Use Save As in another format when you need only current supported content.</p>
+    {exportDisclosure && <Dialog title="Export with the original?" onClose={() => setExportDisclosure(false)}>
+      <p>This file will also contain {view?.originalSource?.filename}, the {view?.originalSource ? formatName(view.originalSource.format) : ''} document you opened.</p>
+      <p>The original may include text, images and personal information you deleted. To leave it out, save as another file type.</p>
       {visibleError && <div className="dialog-error" role="alert">{visibleError}</div>}
       <div className="dialog-actions"><button onClick={() => setExportDisclosure(false)}>Cancel</button>
-        <button className="primary-button" onClick={exportWriterFile}>Download Writer file</button></div>
+        <button className="primary-button" onClick={exportWriterFile}>Export</button></div>
     </Dialog>}
-    {preservedImport && <Dialog title={`${formatName(preservedImport.format)} preserved read-only`} onClose={() => setPreservedImport(null)}>
+    {preservedImport && <Dialog title={`Couldn’t open this ${formatName(preservedImport.format)} document`} onClose={() => setPreservedImport(null)}>
       <p>{preservedImport.message}</p>
-      <p>Your current document is unchanged. The original bytes remain available here for download. This read-only source has not been saved in the local document library.</p>
+      <p>The file wasn’t changed or added to your documents.</p>
       <ul className="compatibility-issues">{preservedImport.report?.diagnostics.map((issue, index) =>
         <li key={index}><strong>{issue.part}: {issue.path}</strong><span>{issue.message}</span></li>)}</ul>
-      {!!preservedImport.report?.omittedDiagnostics && <p>{preservedImport.report.omittedDiagnostics} additional issues were omitted from this bounded report.</p>}
-      <div className="dialog-actions"><button onClick={() => download(preservedImport.file, preservedImport.file.name)}>Download original {formatName(preservedImport.format)}</button>
+      {!!preservedImport.report?.omittedDiagnostics && <p>{preservedImport.report.omittedDiagnostics} more issues aren’t listed.</p>}
+      <div className="dialog-actions"><button onClick={() => download(preservedImport.file, preservedImport.file.name)}>Download original</button>
         <button className="primary-button" onClick={() => setPreservedImport(null)}>Close</button></div>
     </Dialog>}
-    {unsavedDialog && <Dialog title="Save your changes?" onClose={() => { pending.current = null; setUnsavedDialog(false); }} busy={busy}>
-      <p>Save this document before continuing. Unsaved changes will be lost if you discard them.</p>
+    {unsavedDialog && <Dialog title={`Save changes to ${placeName || 'Untitled document'}?`} onClose={keepEditing} busy={busy}>
+      <p>Your changes will be lost if you don’t save them.</p>
       {visibleError && <div className="dialog-error" role="alert"><p>{visibleError}</p>
         {saveConflict && <button disabled={busy} onClick={() => void saveCopy().then((saved) => {
           if (saved) finishPending();
         })}>Save a separate copy</button>}
       </div>}
       <div className="dialog-actions">
-        <button onClick={() => { pending.current = null; setUnsavedDialog(false); }} disabled={busy}>Cancel</button>
-        <button disabled={busy} onClick={() => { saveController.current?.cancelPending(); finishPending(); }}>Discard changes</button>
-        <button className="primary-button" disabled={busy} onClick={() => void saveDocument().then((saved) => {
-          if (saved) finishPending();
-        })}>Save and continue</button>
+        <button onClick={keepEditing} disabled={busy}>Cancel</button>
+        <button className="destructive-button" disabled={busy} onClick={() => { saveController.current?.cancelPending(); finishPending(); }}>Don’t save</button>
+        <button className="primary-button" disabled={busy} onClick={() => void saveCommand().then((saved) => {
+          const link = linkedFile();
+          if (saved && (!link || link.revision === viewRef.current?.revision)) finishPending();
+        })}>Save</button>
       </div>
     </Dialog>}
   </div>;

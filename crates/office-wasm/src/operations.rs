@@ -369,7 +369,7 @@ impl BrowserEngine {
         supplied: Option<BrowserSelection>,
         paragraph_breaks: bool,
     ) -> Result<(), EngineError> {
-        if text.len() > crate::MAX_DOCUMENT_BYTES {
+        if text.len() > crate::MAX_COMMAND_BYTES {
             return Err(crate::limit_error());
         }
         let normalized = text.replace("\r\n", "\n").replace('\r', "\n");

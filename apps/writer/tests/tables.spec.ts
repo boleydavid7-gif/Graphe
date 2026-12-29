@@ -41,7 +41,7 @@ async function insertTable(page: Page, rows = 2, columns = 2, immediateText?: st
   await expect(dialog).toBeVisible();
   await dialog.getByRole('spinbutton', { name: 'Rows', exact: true }).fill(String(rows));
   await dialog.getByRole('spinbutton', { name: 'Columns', exact: true }).fill(String(columns));
-  await dialog.getByRole('button', { name: 'Insert table', exact: true }).click();
+  await dialog.getByRole('button', { name: 'Insert', exact: true }).click();
   if (immediateText !== undefined) {
     // Do not repair focus or wait for a layout pass before the first key. The
     // actual dialog workflow must return input to the newly created Rust cell.
@@ -70,10 +70,10 @@ async function saveLocal(page: Page) {
 async function nativeFile(page: Page): Promise<NativeFile> {
   const pending = page.waitForEvent('download');
   await documentAction(page, 'Export');
-  const disclosure = page.getByRole('dialog', { name: 'Export Writer file', exact: true });
+  const disclosure = page.getByRole('dialog', { name: 'Export with the original?', exact: true });
   if (await disclosure.isVisible()) {
     await expect(disclosure).toContainText(/original/i);
-    await disclosure.getByRole('button', { name: 'Download Writer file', exact: true }).click();
+    await disclosure.getByRole('button', { name: 'Export', exact: true }).click();
   }
   const download = await pending;
   expect(download.suggestedFilename()).toMatch(/\.writer$/i);
@@ -83,12 +83,12 @@ async function nativeFile(page: Page): Promise<NativeFile> {
 }
 
 async function externalCopy(page: Page, format: 'docx' | 'odt') {
-  await documentAction(page, 'Save As…');
-  const dialog = page.getByRole('dialog', { name: 'Save As', exact: true });
-  await dialog.getByRole('combobox', { name: 'File format', exact: true }).selectOption(format);
-  await expect(dialog.getByRole('button', { name: 'Save copy', exact: true })).toBeEnabled();
+  await documentAction(page, 'Save as…');
+  const dialog = page.getByRole('dialog', { name: 'Save as', exact: true });
+  await dialog.getByRole('combobox', { name: 'Save as type', exact: true }).selectOption(format);
+  await expect(dialog.getByRole('button', { name: 'Save', exact: true })).toBeEnabled();
   const pending = page.waitForEvent('download');
-  await dialog.getByRole('button', { name: 'Save copy', exact: true }).click();
+  await dialog.getByRole('button', { name: 'Save', exact: true }).click();
   const download = await pending;
   const path = await download.path();
   if (!path) throw new Error(`Missing ${format} table download`);
@@ -99,9 +99,9 @@ async function externalCopy(page: Page, format: 'docx' | 'odt') {
 
 async function openExternalCopy(page: Page, format: 'docx' | 'odt', bytes: Buffer) {
   await documentAction(page, 'Open document');
-  const library = page.getByRole('dialog', { name: 'Open document', exact: true });
+  const library = page.getByRole('dialog', { name: 'Open', exact: true });
   const chosen = page.waitForEvent('filechooser');
-  await library.getByRole('button', { name: 'Open file…', exact: true }).click();
+  await library.getByRole('button', { name: 'Browse…', exact: true }).click();
   await (await chosen).setFiles({ name: `table.${format}`, mimeType: format === 'docx'
     ? 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
     : 'application/vnd.oasis.opendocument.text', buffer: bytes });
@@ -263,7 +263,7 @@ test('native save, reload and library reopen preserve complete table state and s
   await page.reload();
   await expect(page.getByRole('button', { name: 'Save', exact: true })).toBeEnabled();
   await documentAction(page, 'Open document');
-  const library = page.getByRole('dialog', { name: 'Open document', exact: true });
+  const library = page.getByRole('dialog', { name: 'Open', exact: true });
   await library.getByRole('button', { name: new RegExp(title) }).click();
   await expect(library).toHaveCount(0);
   await expect(table(page).locator('td')).toHaveCount(6);
@@ -526,7 +526,7 @@ test('column resize controls preserve total width, undo, redo and saved identity
   await page.reload();
   await expect(page.getByRole('button', { name: 'Save', exact: true })).toBeEnabled();
   await documentAction(page, 'Open document');
-  const library = page.getByRole('dialog', { name: 'Open document', exact: true });
+  const library = page.getByRole('dialog', { name: 'Open', exact: true });
   await library.getByRole('button', { name: new RegExp(title) }).click();
   await expect(library).toHaveCount(0);
   await readyPages(page);

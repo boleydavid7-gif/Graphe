@@ -4,7 +4,10 @@ use office_core::{Id, OriginalSource, WriterFile};
 use office_formats::{DocumentFormat, FormatDiagnostic, FormatError, ImportOutcome};
 use serde::Serialize;
 
-use crate::{BrowserEngine, EngineError, MAX_DOCUMENT_BYTES, checked_file, limit_error, wire};
+use crate::{
+    BrowserEngine, EngineError, MAX_DOCUMENT_BYTES, MAX_IMPORT_BYTES, checked_file, limit_error,
+    wire,
+};
 
 #[derive(Serialize)]
 struct ExportWarning {
@@ -45,12 +48,12 @@ impl BrowserEngine {
         format: &str,
         filename: &str,
     ) -> Result<(), EngineError> {
-        if bytes.len() > MAX_DOCUMENT_BYTES {
-            return Err(limit_error());
-        }
         let format = DocumentFormat::parse(format).map_err(format_error)?;
         if format == DocumentFormat::Writer {
             return self.open(bytes, None);
+        }
+        if bytes.len() > MAX_IMPORT_BYTES {
+            return Err(limit_error());
         }
         if format == DocumentFormat::Pdf {
             return Err(EngineError::new(
@@ -253,7 +256,7 @@ fn unsupported_import(format: DocumentFormat, report: Vec<FormatDiagnostic>) -> 
     EngineError {
         code: "unsupported_format".into(),
         message: format!(
-            "This {} contains unsupported content. Its exact original is preserved read-only; no editable copy was opened.",
+            "This {} document has content Graphe can’t open yet.",
             format.extension().to_ascii_uppercase()
         ),
         compatibility: Some(wire::CompatibilityReportView {

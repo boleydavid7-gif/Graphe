@@ -45,6 +45,9 @@ export interface SaveControllerOptions {
   readonly delayMs?: number;
 }
 
+/** Above this, autosave waits four times longer. Explicit Save and leaving the page do not wait. */
+export const LARGE_DOCUMENT_BYTES = 4 * 1024 * 1024;
+
 function identityMatches(left: SaveOrigin | null, right: SaveOrigin | null): boolean {
   return left !== null && right !== null
     && left.sessionId === right.sessionId && left.documentId === right.documentId;
@@ -64,7 +67,7 @@ function readableError(cause: unknown): Error {
  * WriterStorage resolves only after IndexedDB transaction completion. No state
  * here claims crash durability, prevents browser eviction, or persists history.
  * Autosave waits for 750 ms of inactivity, with a 5 s maximum pending wait while
- * foreground timers run. Composition pauses both timers. A failed attempt pauses
+ * foreground timers run; both are four times longer for a large document. Composition pauses both timers. A failed attempt pauses
  * automatic retries until explicit Save. A drain writes at most twice; any
  * remaining edits return to the ordinary debounce/deadline window.
  */
@@ -86,6 +89,7 @@ export class WriterSaveController {
   private runningEpoch: number | undefined;
   private followUp = false;
   private disposed = false;
+  private savedBytes = 0;
 
   constructor(options: SaveControllerOptions) {
     this.options = options;
@@ -167,6 +171,9 @@ export class WriterSaveController {
   }
 
   /** Silence callbacks before disposing the engine or closing storage. */
+  /** Goes back to the ordinary schedule after cancelPending, without saving at once. */
+  resume(): void { if (this.dirty) this.schedule(); }
+
   dispose(): void {
     this.disposed = true;
     this.epoch += 1;
@@ -190,14 +197,17 @@ export class WriterSaveController {
     this.timer = setTimeout(() => {
       this.timer = undefined;
       void this.request(false);
-    }, this.delayMs);
+    }, this.delayMs * this.pace());
     // Active typing may keep resetting the short debounce. Do not postpone
     // every save indefinitely; this foreground timer shares the same write lane.
     this.deadline ??= setTimeout(() => {
       this.deadline = undefined;
       void this.request(false);
-    }, 5_000);
+    }, 5_000 * this.pace());
   }
+
+  /** Rewriting many megabytes on every pause would make typing wait on storage. */
+  private pace(): number { return this.savedBytes > LARGE_DOCUMENT_BYTES ? 4 : 1; }
 
   private request(explicit: boolean): Promise<boolean> {
     if (this.disposed || this.composing || (!explicit && (this.error || !this.dirty))) {
@@ -272,6 +282,7 @@ export class WriterSaveController {
     let saved: StoredDocument;
     try {
       const bytes = captured.serialize().slice();
+      this.savedBytes = bytes.byteLength;
       saved = await this.options.storage.save({ id: captured.documentId, title: captured.title, bytes }, expected);
     } catch (cause) {
       if (this.isCurrent(capturedEpoch, capturedOrigin)) this.fail(cause);

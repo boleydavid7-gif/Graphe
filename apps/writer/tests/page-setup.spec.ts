@@ -9,11 +9,11 @@ async function start(page: Page) {
 }
 
 async function exportNative(page: Page) {
-  await documentAction(page, 'Save As…');
-  const dialog = page.getByRole('dialog', { name: 'Save As', exact: true });
-  await dialog.getByRole('combobox', { name: 'File format', exact: true }).selectOption('writer');
+  await documentAction(page, 'Save as…');
+  const dialog = page.getByRole('dialog', { name: 'Save as', exact: true });
+  await dialog.getByRole('combobox', { name: 'Save as type', exact: true }).selectOption('writer');
   const pending = page.waitForEvent('download');
-  await dialog.getByRole('button', { name: 'Save copy', exact: true }).click();
+  await dialog.getByRole('button', { name: 'Save', exact: true }).click();
   const download = await pending;
   const path = await download.path();
   if (!path) throw new Error('No native file was downloaded');

@@ -275,7 +275,7 @@ export class EngineClient {
     try {
       const result = JSON.parse(this.handle.export_assessment(format, this.current.revision)) as ExportAssessment;
       this.assertOrigin(result);
-      if (result.format !== format) throw new EngineError({ code: 'stale_export', message: 'The export format changed. Try Save As again.' });
+      if (result.format !== format) throw new EngineError({ code: 'stale_export', message: 'The file type changed. Open Save as again.' });
       return result;
     } catch (error) { throw failure(error); }
   }
@@ -288,7 +288,7 @@ export class EngineClient {
           || expectedOrigin.documentId !== this.current.documentId
           || expectedOrigin.revision !== this.current.revision)) {
         throw new EngineError({ code: 'stale_revision',
-          message: 'The document changed after Save As was prepared. Review its warnings again.' });
+          message: 'The document changed after Save as opened. Try again.' });
       }
       return new Uint8Array(this.handle.export_format(format, acknowledgeLoss,
         expectedOrigin?.revision ?? this.current.revision));

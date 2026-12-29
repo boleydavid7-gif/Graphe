@@ -6,7 +6,7 @@ const plain = 'Ordinary writing — Café e\u0301 👩🏽‍💻';
 const editableFormats = ['writer', 'docx', 'odt', 'rtf', 'txt'] as const;
 type Format = typeof editableFormats[number];
 const input = (page: Page) => page.getByRole('textbox', { name: 'Document content', exact: true });
-const dialog = (page: Page) => page.getByRole('dialog', { name: 'Save As', exact: true });
+const dialog = (page: Page) => page.getByRole('dialog', { name: 'Save as', exact: true });
 const warning = (page: Page) => dialog(page).getByRole('note', { name: 'Format warning', exact: true });
 
 async function activate(control: Locator, touch: boolean) {
@@ -22,10 +22,10 @@ async function start(page: Page) {
 async function review(page: Page, format: Format, touch: boolean) {
   const menu = page.locator('details.document-menu');
   if (!await menu.evaluate((element) => element.hasAttribute('open'))) await activate(menu.locator('summary'), touch);
-  await activate(menu.getByRole('button', { name: 'Save As…', exact: true }), touch);
-  await dialog(page).getByRole('combobox', { name: 'File format', exact: true }).selectOption(format);
+  await activate(menu.getByRole('button', { name: 'Save as…', exact: true }), touch);
+  await dialog(page).getByRole('combobox', { name: 'Save as type', exact: true }).selectOption(format);
   await expect(dialog(page).getByRole('checkbox')).toHaveCount(0);
-  await expect(dialog(page).getByRole('button', { name: 'Save copy', exact: true })).toBeEnabled();
+  await expect(dialog(page).getByRole('button', { name: 'Save', exact: true })).toBeEnabled();
 }
 
 async function downloadBytes(download: Download) {
@@ -36,7 +36,7 @@ async function downloadBytes(download: Download) {
 
 async function saveCopy(page: Page, touch: boolean) {
   const pending = page.waitForEvent('download');
-  await activate(dialog(page).getByRole('button', { name: 'Save copy', exact: true }), touch);
+  await activate(dialog(page).getByRole('button', { name: 'Save', exact: true }), touch);
   const result = await pending;
   await expect(dialog(page)).toHaveCount(0);
   return downloadBytes(result);
@@ -90,8 +90,8 @@ for (const touch of [false, true]) {
         await expect(warning(page)).toHaveCount(0);
         await expect(dialog(page).locator('ul')).toHaveCount(0);
         await expect(dialog(page)).not.toContainText(/native Writer identifiers|acknowledge|auxiliary package parts/i);
-        const filename = await dialog(page).getByRole('textbox', { name: 'Filename', exact: true }).boundingBox();
-        const formatBox = await dialog(page).getByRole('combobox', { name: 'File format', exact: true }).boundingBox();
+        const filename = await dialog(page).getByRole('textbox', { name: 'File name', exact: true }).boundingBox();
+        const formatBox = await dialog(page).getByRole('combobox', { name: 'Save as type', exact: true }).boundingBox();
         const bounds = await dialog(page).boundingBox();
         if (!filename || !formatBox || !bounds) throw new Error('The compact Save As fields were not displayed');
         expect(filename.y).toBeLessThan(formatBox.y);
@@ -104,7 +104,7 @@ for (const touch of [false, true]) {
         // the same conflict can push Save copy below an overlay keyboard.
         expect(Math.abs(bounds.y + bounds.height / 2 - page.viewportSize()!.height / 2)).toBeLessThan(2);
         if (touch) {
-          expect(await dialog(page).getByRole('textbox', { name: 'Filename', exact: true })
+          expect(await dialog(page).getByRole('textbox', { name: 'File name', exact: true })
             .evaluate((element) => parseFloat(getComputedStyle(element).fontSize))).toBeGreaterThanOrEqual(16);
         }
         if (format === 'writer') await page.screenshot({ path: `../../docs/images/writer-save-as-${touch ? 'mobile' : 'desktop'}.png` });
@@ -140,9 +140,9 @@ for (const touch of [false, true]) {
       await expect(warning(page)).toContainText(/format|bold|text/i);
       expect((await warning(page).innerText()).length).toBeLessThan(300);
       await expect(warning(page).locator('ul')).toHaveCount(0);
-      await dialog(page).getByRole('combobox', { name: 'File format', exact: true }).selectOption('rtf');
+      await dialog(page).getByRole('combobox', { name: 'Save as type', exact: true }).selectOption('rtf');
       await expect(warning(page)).toHaveCount(0);
-      await dialog(page).getByRole('combobox', { name: 'File format', exact: true }).selectOption('txt');
+      await dialog(page).getByRole('combobox', { name: 'Save as type', exact: true }).selectOption('txt');
       await expect(warning(page)).toBeVisible();
       await expect(dialog(page).getByRole('checkbox')).toHaveCount(0);
       expect((await saveCopy(page, touch)).toString('utf8')).toBe(plain);
@@ -161,9 +161,9 @@ for (const touch of [false, true]) {
       const menu = page.locator('details.document-menu');
       await activate(menu.locator('summary'), touch);
       await activate(menu.getByRole('button', { name: 'Open document', exact: true }), touch);
-      const opening = page.getByRole('dialog', { name: 'Open document', exact: true });
+      const opening = page.getByRole('dialog', { name: 'Open', exact: true });
       const choosing = page.waitForEvent('filechooser');
-      await activate(opening.getByRole('button', { name: 'Open file…', exact: true }), touch);
+      await activate(opening.getByRole('button', { name: 'Browse…', exact: true }), touch);
       await (await choosing).setFiles({ name: 'Original source.docx', buffer: source,
         mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' });
       await expect(opening).toHaveCount(0);
@@ -194,7 +194,7 @@ for (const touch of [false, true]) {
       await focusEditor(page);
       await page.keyboard.press('Control+End');
       await page.keyboard.press('Control+Shift+s');
-      await dialog(page).getByRole('textbox', { name: 'Filename', exact: true }).fill('Keyboard copy.writer');
+      await dialog(page).getByRole('textbox', { name: 'File name', exact: true }).fill('Keyboard copy.writer');
       await page.evaluate(() => {
         const viewport = (window as Window & { saveCopyViewport?: EventTarget & { offsetTop: number; height: number } }).saveCopyViewport!;
         Object.assign(viewport, { offsetTop: 80, height: 380 });
@@ -203,7 +203,7 @@ for (const touch of [false, true]) {
       });
       await expect.poll(async () => {
         const box = await dialog(page).boundingBox();
-        const button = await dialog(page).getByRole('button', { name: 'Save copy', exact: true }).boundingBox();
+        const button = await dialog(page).getByRole('button', { name: 'Save', exact: true }).boundingBox();
         return !!box && !!button && box.y >= 80 && box.y + box.height <= 460
           && button.y >= 80 && button.y + button.height <= 460;
       }).toBe(true);

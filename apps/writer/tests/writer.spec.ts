@@ -585,7 +585,7 @@ test('damaged local records are reported without hiding healthy saved documents'
   }));
   await documentAction(page, 'Close');
   await page.getByRole('button', { name: 'Open document', exact: true }).click();
-  const dialog = page.getByRole('dialog', { name: 'Open document', exact: true });
+  const dialog = page.getByRole('dialog', { name: 'Open', exact: true });
   await expect(dialog.getByRole('alert')).toContainText(/damaged|corrupt|could not/i);
   await dialog.getByRole('button', { name: /Healthy saved document/ }).click();
   expect(await exported(page)).toEqual(expected);
@@ -596,7 +596,7 @@ test('corrupt and future native imports preserve the current document and unsave
   await focusEditor(page);
   await page.keyboard.type('Keep this work');
   await page.getByRole('button', { name: 'New', exact: true }).click();
-  await expect(page.getByRole('dialog', { name: 'Save your changes?' })).toBeVisible();
+  await expect(page.getByRole('dialog', { name: /^Save changes to / })).toBeVisible();
   await page.getByRole('button', { name: 'Cancel', exact: true }).click();
   await expect(paragraph(page, 0)).toHaveText('Keep this work');
   await save(page).click();
@@ -648,14 +648,14 @@ test('failed save-and-continue keeps the modal error, unsaved work and prior loc
   await page.keyboard.insertText(' plus unsaved');
   const unsaved = await exported(page);
   await page.getByRole('button', { name: 'New', exact: true }).click();
-  const dialog = page.getByRole('dialog', { name: 'Save your changes?', exact: true });
+  const dialog = page.getByRole('dialog', { name: /^Save changes to / });
   await expect(dialog).toBeVisible();
   await page.evaluate(() => {
     IDBObjectStore.prototype.put = function (): IDBRequest<IDBValidKey> {
       throw new DOMException('Test quota failure', 'QuotaExceededError');
     };
   });
-  await dialog.getByRole('button', { name: 'Save and continue', exact: true }).click();
+  await dialog.getByRole('button', { name: 'Save', exact: true }).click();
   await expect(dialog.getByRole('alert')).toContainText('storage is full');
   await expect(dialog).toBeVisible();
   await expect(paragraph(page, 0)).toHaveText('Original plus unsaved');
@@ -676,8 +676,8 @@ test('save-and-continue, discard and dismissed browser reload preserve the inten
   await page.keyboard.insertText('The version to keep.');
   const kept = await exported(page);
   await page.getByRole('button', { name: 'New', exact: true }).click();
-  const guard = page.getByRole('dialog', { name: 'Save your changes?', exact: true });
-  await guard.getByRole('button', { name: 'Save and continue', exact: true }).click();
+  const guard = page.getByRole('dialog', { name: /^Save changes to / });
+  await guard.getByRole('button', { name: 'Save', exact: true }).click();
   await expect(guard).not.toBeVisible();
   await expect(paragraph(page, 0)).toHaveText('');
   await page.getByRole('button', { name: 'Open', exact: true }).click();
@@ -687,7 +687,7 @@ test('save-and-continue, discard and dismissed browser reload preserve the inten
   await select(page, 0, 20);
   await page.keyboard.insertText(' Discard this change.');
   await documentAction(page, 'Close');
-  await guard.getByRole('button', { name: 'Discard changes', exact: true }).click();
+  await guard.getByRole('button', { name: 'Don’t save', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Your document is closed' })).toBeVisible();
   await page.getByRole('button', { name: 'Open', exact: true }).click();
   await page.getByRole('button', { name: /Guarded version/ }).click();
@@ -774,7 +774,7 @@ test('two tabs cannot overwrite a newer saved version and can save a separate co
   await save(second).click();
   await expect(second.getByRole('alert')).toContainText('Another saved version');
   await expect(paragraph(second, 0)).toHaveText('Original second tab');
-  await second.getByRole('button', { name: 'Save a separate copy' }).click();
+  await second.getByRole('button', { name: 'Save a copy' }).click();
   await expect(second.locator('.save-state')).toHaveText('Saved on this device');
   const copy = await exported(second);
   const original = await exported(page);

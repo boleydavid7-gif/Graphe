@@ -5,20 +5,20 @@
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
-  "background_color": "#493026",
-  "theme_color": "#493026",
+  "background_color": "#2a1f20",
+  "theme_color": "#2a1f20",
   "icons": [
     {
-      "src": "/graphe-icon.svg",
-      "sizes": "any",
-      "type": "image/svg+xml",
+      "src": "/graphe-icon.png",
+      "sizes": "512x512",
+      "type": "image/png",
       "purpose": "any"
     },
     {
-      "src": "/graphe-icon.png",
-      "sizes": "any",
+      "src": "/graphe-icon-maskable.png",
+      "sizes": "512x512",
       "type": "image/png",
-      "purpose": "any"
+      "purpose": "maskable"
     }
   ]
 }

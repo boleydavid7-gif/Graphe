@@ -398,6 +398,19 @@ describe('WriterSaveController', () => {
     expect(await h.controller.flush()).toBe(true);
   });
 
+  it('returns to the ordinary schedule after a cancelled decision, without saving at once', async () => {
+    const storage = controlledStorage();
+    const h = harness(storage);
+    h.edit('r2');
+    h.controller.cancelPending();
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(storage.save).not.toHaveBeenCalled();
+    h.controller.resume();
+    expect(storage.save).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(storage.save).toHaveBeenCalledTimes(1);
+  });
+
   it('cancel/dispose prevents delayed writes and obsolete callbacks while leaving active storage alone', async () => {
     const local = controlledStorage();
     const h = harness(local);

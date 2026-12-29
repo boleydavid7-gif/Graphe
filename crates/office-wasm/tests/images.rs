@@ -186,7 +186,7 @@ fn rejected_files_sizes_and_revision_guards_preserve_content_and_exact_selection
     let mut engine = BrowserEngine::new("image-invalid").unwrap();
     let original = engine.export_document().unwrap();
     let view = snapshot(&engine);
-    let oversized = vec![0; 2 * 1024 * 1024 + 1];
+    let oversized = vec![0; 8 * 1024 * 1024 + 1];
     for bytes in [
         b"not an image".as_slice(),
         b"\x89PNG\r\n\x1a\n".as_slice(),

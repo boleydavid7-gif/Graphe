@@ -88,7 +88,7 @@ test('actual WASM rejects stale/invalid images and hidden-caret edits without lo
   command(value, { type: 'replace_text', text: 'Keep ordinary text' });
   const original = value.export_document();
   const first = view(value);
-  for (const bytes of [new Uint8Array(), new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]), new Uint8Array(2 * 1024 * 1024 + 1)]) {
+  for (const bytes of [new Uint8Array(), new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]), new Uint8Array(8 * 1024 * 1024 + 1)]) {
     assert.equal(JSON.parse(value.insert_image(bytes, first.revision)).ok, false);
     assert.deepEqual(value.export_document(), original);
     assert.deepEqual(view(value), first);
@@ -119,12 +119,12 @@ test('actual WASM rejects stale/invalid images and hidden-caret edits without lo
   assert.equal(view(value).selectedImageId, created.selectedImageId);
 });
 
-test('actual WASM image-rich native budget rejects the whole second insertion without weakening the 5 MiB limit', (context) => {
+test('actual WASM image-rich native budget rejects a whole insertion past the total picture limit', (context) => {
   const value = engine(context);
   // A valid, bounded ancillary text chunk increases exact original bytes while
   // leaving the already-small raster unchanged. Node's established CRC library
   // makes this a real decodable PNG rather than a spoofed byte-count fixture.
-  const payload = Buffer.alloc(2 * 1024 * 1024 - 1024, 120);
+  const payload = Buffer.alloc(8 * 1024 * 1024 - 64 * 1024, 120);
   Buffer.from('comment\0').copy(payload);
   const type = Buffer.from('tEXt');
   const length = Buffer.alloc(4); length.writeUInt32BE(payload.length);
@@ -132,11 +132,13 @@ test('actual WASM image-rich native budget rejects the whole second insertion wi
   const larger = Buffer.concat([png.subarray(0, png.length - 12), length, type, payload, checksum, png.subarray(png.length - 12)]);
   const first = insert(value, larger);
   assert.equal(first.images[0].pixelWidth, 160);
+  command(value, { type: 'move_image_cursor', direction: 'forward' });
+  assert.equal(insert(value, larger).images.length, 2);
   const moved = command(value, { type: 'move_image_cursor', direction: 'forward' });
   const before = value.export_document();
   const rejected = JSON.parse(value.insert_image(larger, moved.revision));
   assert.equal(rejected.ok, false);
-  assert.equal(rejected.error.code, 'document_too_large');
+  assert.equal(rejected.error.code, 'invalid_edit');
   assert.deepEqual(value.export_document(), before);
   assert.deepEqual(view(value), moved);
 });

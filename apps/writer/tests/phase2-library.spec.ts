@@ -4,7 +4,7 @@ import { focusEditor, readyPages } from './step7-test-helpers';
 const content = 'Keep the current Unicode document e\u0301 👩🏽‍💻 العربية.';
 const input = (page: Page) => page.getByRole('textbox', { name: 'Document content', exact: true });
 const save = (page: Page) => page.getByRole('button', { name: 'Save', exact: true });
-const dialog = (page: Page) => page.getByRole('dialog', { name: 'Open document', exact: true });
+const dialog = (page: Page) => page.getByRole('dialog', { name: 'Open', exact: true });
 
 async function activate(control: Locator, touch: boolean) {
   if (touch) await control.tap(); else await control.click();
@@ -103,7 +103,7 @@ for (const touch of [false, true]) {
       await expect(dialog(page).locator('.library-entry > span')).toHaveText([
         'Current library document', 'Large A', 'Large Z', 'Older large body',
       ]);
-      await expect(dialog(page).getByRole('alert')).toContainText('could not be listed');
+      await expect(dialog(page).getByRole('alert')).toContainText('couldn’t be read');
       await expect(input(page)).toHaveText(content);
       expect(await records(page)).toEqual(before);
 

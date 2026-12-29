@@ -61,11 +61,11 @@ async function downloadBytes(download: Download) {
   return readFile(path);
 }
 async function reviewDownload(page: Page, format: 'writer' | 'docx' | 'pdf', touch: boolean) {
-  const dialog = page.getByRole('dialog', { name: 'Save As', exact: true });
-  await dialog.getByRole('combobox', { name: 'File format', exact: true }).selectOption(format);
+  const dialog = page.getByRole('dialog', { name: 'Save as', exact: true });
+  await dialog.getByRole('combobox', { name: 'Save as type', exact: true }).selectOption(format);
   await expect(dialog.getByRole('checkbox')).toHaveCount(0);
   const pending = page.waitForEvent('download');
-  await activate(dialog.getByRole('button', { name: 'Save copy', exact: true }), touch);
+  await activate(dialog.getByRole('button', { name: 'Save', exact: true }), touch);
   const downloaded = await pending;
   expect(downloaded.suggestedFilename()).toMatch(new RegExp(`\\.${format}$`));
   await expect(dialog).toHaveCount(0);
@@ -83,17 +83,17 @@ for (const touch of [false, true]) {
       await page.keyboard.insertText(text);
       await saved(page, touch);
       await action(page, 'Open document', touch);
-      await activate(page.getByRole('dialog', { name: 'Open document', exact: true })
+      await activate(page.getByRole('dialog', { name: 'Open', exact: true })
         .getByRole('button', { name: 'Cancel', exact: true }), touch);
       await expect(summary(page)).toBeFocused();
       await action(page, 'Close', touch);
       await expect(input(page)).toHaveCount(0);
       await openMenu(page, touch);
-      for (const name of ['Save As…', 'Export', 'Export Word', 'Page preview', 'Close']) {
+      for (const name of ['Save as…', 'Export', 'Export Word', 'Page preview', 'Close']) {
         await expect(menu(page).getByRole('button', { name, exact: true })).toBeDisabled();
       }
       await action(page, 'Open document', touch);
-      const dialog = page.getByRole('dialog', { name: 'Open document', exact: true });
+      const dialog = page.getByRole('dialog', { name: 'Open', exact: true });
       await activate(dialog.getByRole('button', { name: /Menu saved writing/ }), touch);
       await expect(dialog).toHaveCount(0);
       await expect(input(page)).toHaveText(text);
@@ -111,13 +111,13 @@ for (const touch of [false, true]) {
       await focusEditor(page);
       await page.keyboard.insertText(text);
       await action(page, 'New document', touch);
-      const guard = page.getByRole('dialog', { name: 'Save your changes?', exact: true });
+      const guard = page.getByRole('dialog', { name: /^Save changes to / });
       await activate(guard.getByRole('button', { name: 'Cancel', exact: true }), touch);
       await expect(guard).toHaveCount(0);
       await expect(input(page)).toHaveText(text);
       await expect(summary(page)).toBeFocused();
       await action(page, 'New document', touch);
-      await activate(guard.getByRole('button', { name: 'Discard changes', exact: true }), touch);
+      await activate(guard.getByRole('button', { name: 'Don’t save', exact: true }), touch);
       // Do not focus the editor or wait for a focus assertion: the first input
       // after the dialog's click must belong to the replacement Rust session.
       await page.keyboard.insertText('The first new keystroke');
@@ -137,12 +137,12 @@ for (const touch of [false, true]) {
       await page.keyboard.press('Control+End');
       await page.keyboard.insertText(' — the revision to retain');
       await action(page, 'Close', touch);
-      const guard = page.getByRole('dialog', { name: 'Save your changes?', exact: true });
-      await activate(guard.getByRole('button', { name: 'Save and continue', exact: true }), touch);
+      const guard = page.getByRole('dialog', { name: /^Save changes to / });
+      await activate(guard.getByRole('button', { name: 'Save', exact: true }), touch);
       await expect(guard).toHaveCount(0);
       await expect(input(page)).toHaveCount(0);
       await action(page, 'Open document', touch);
-      const dialog = page.getByRole('dialog', { name: 'Open document', exact: true });
+      const dialog = page.getByRole('dialog', { name: 'Open', exact: true });
       await activate(dialog.getByRole('button', { name: /Guarded menu writing/ }), touch);
       await expect(dialog).toHaveCount(0);
       await expect(input(page)).toHaveText(`${text} — the revision to retain`);
@@ -169,15 +169,15 @@ for (const touch of [false, true]) {
       await page.keyboard.insertText(sourceText);
       await saved(page, touch);
 
-      for (const decision of ['Discard changes', 'Save and continue'] as const) {
+      for (const decision of ['Don’t save', 'Save'] as const) {
         await page.keyboard.press('Control+End');
         const draft = `${sourceText} — draft for ${decision}`;
         await page.keyboard.insertText(` — draft for ${decision}`);
         await action(page, 'Open document', touch);
-        const library = page.getByRole('dialog', { name: 'Open document', exact: true });
+        const library = page.getByRole('dialog', { name: 'Open', exact: true });
         const targetEntry = library.getByRole('button', { name: new RegExp(targetTitle) });
         await activate(targetEntry, touch);
-        const guard = page.getByRole('dialog', { name: 'Save your changes?', exact: true });
+        const guard = page.getByRole('dialog', { name: /^Save changes to / });
         await activate(guard.getByRole('button', { name: 'Cancel', exact: true }), touch);
         await expect(guard).toHaveCount(0);
         await expect(library).toBeVisible();
@@ -198,15 +198,15 @@ for (const touch of [false, true]) {
         await saved(page, touch);
 
         await action(page, 'Open document', touch);
-        const reopen = page.getByRole('dialog', { name: 'Open document', exact: true });
+        const reopen = page.getByRole('dialog', { name: 'Open', exact: true });
         await activate(reopen.getByRole('button', { name: new RegExp(sourceTitle) }), touch);
         await expect(reopen).toHaveCount(0);
-        if (decision === 'Save and continue') sourceText = draft;
+        if (decision === 'Save') sourceText = draft;
         await expect(input(page)).toHaveText(sourceText);
         await expect(page.locator('.save-state')).toHaveText('Saved on this device');
       }
       await action(page, 'Open document', touch);
-      const reopen = page.getByRole('dialog', { name: 'Open document', exact: true });
+      const reopen = page.getByRole('dialog', { name: 'Open', exact: true });
       await activate(reopen.getByRole('button', { name: new RegExp(targetTitle) }), touch);
       await expect(reopen).toHaveCount(0);
       await expect(input(page)).toHaveText(targetText);
@@ -217,11 +217,11 @@ for (const touch of [false, true]) {
       await focusEditor(page);
       await page.keyboard.insertText(text);
       await saved(page, touch);
-      await action(page, 'Save As…', touch);
-      const dialog = page.getByRole('dialog', { name: 'Save As', exact: true });
+      await action(page, 'Save as…', touch);
+      const dialog = page.getByRole('dialog', { name: 'Save as', exact: true });
       await activate(dialog.getByRole('button', { name: 'Cancel', exact: true }), touch);
       await expect(summary(page)).toBeFocused();
-      await action(page, 'Save As…', touch);
+      await action(page, 'Save as…', touch);
       expect((await reviewDownload(page, 'pdf', touch)).subarray(0, 5).toString()).toBe('%PDF-');
       const nativeDownload = page.waitForEvent('download');
       await action(page, 'Export', touch);
@@ -268,9 +268,9 @@ for (const touch of [false, true]) {
       await start(page);
       const original = await readFile(new URL('../../../tests/fixtures/docx/supported-basic.docx', import.meta.url));
       await action(page, 'Open document', touch);
-      const dialog = page.getByRole('dialog', { name: 'Open document', exact: true });
+      const dialog = page.getByRole('dialog', { name: 'Open', exact: true });
       const choosing = page.waitForEvent('filechooser');
-      await activate(dialog.getByRole('button', { name: 'Open file…', exact: true }), touch);
+      await activate(dialog.getByRole('button', { name: 'Browse…', exact: true }), touch);
       await (await choosing).setFiles({ name: 'Menu original.docx', buffer: original,
         mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' });
       await expect(dialog).toHaveCount(0);
@@ -279,10 +279,10 @@ for (const touch of [false, true]) {
       await action(page, 'Download original', touch);
       expect(await downloadBytes(await downloading)).toEqual(original);
       await action(page, 'Export', touch);
-      const disclosure = page.getByRole('dialog', { name: 'Export Writer file', exact: true });
-      await expect(disclosure).toContainText('text or metadata removed');
+      const disclosure = page.getByRole('dialog', { name: 'Export with the original?', exact: true });
+      await expect(disclosure).toContainText('personal information you deleted');
       const exported = page.waitForEvent('download');
-      await activate(disclosure.getByRole('button', { name: 'Download Writer file', exact: true }), touch);
+      await activate(disclosure.getByRole('button', { name: 'Export', exact: true }), touch);
       const native = JSON.parse((await downloadBytes(await exported)).toString('utf8')) as { source: { bytes_base64: string } };
       expect(Buffer.from(native.source.bytes_base64, 'base64')).toEqual(original);
     });
@@ -311,7 +311,7 @@ for (const touch of [false, true]) {
       await start(page);
       await openMenu(page, touch);
       await summary(page).focus();
-      const target = menu(page).getByRole('button', { name: 'Save As…', exact: true });
+      const target = menu(page).getByRole('button', { name: 'Save as…', exact: true });
       // Safari can decline to focus a clicked button and blur the prior control
       // with relatedTarget=null. Reproduce only that focus policy; the activation
       // itself below remains trusted mouse/touch input, not an element.click().
@@ -324,7 +324,7 @@ for (const touch of [false, true]) {
       if (!box) throw new Error('The menu command was not displayed');
       if (touch) await page.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2);
       else await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
-      await expect(page.getByRole('dialog', { name: 'Save As', exact: true })).toBeVisible();
+      await expect(page.getByRole('dialog', { name: 'Save as', exact: true })).toBeVisible();
       await expect(menu(page)).not.toHaveAttribute('open', '');
     });
 
@@ -376,7 +376,7 @@ for (const touch of [false, true]) {
       })));
       await expect(page.locator('.save-state')).toHaveText('Composing · not saved');
       await openMenu(page, touch);
-      for (const name of ['New document', 'Open document', 'Save As…', 'Export', 'Export Word', 'Page preview', 'Close']) {
+      for (const name of ['New document', 'Open document', 'Save as…', 'Export', 'Export Word', 'Page preview', 'Close']) {
         await expect(menu(page).getByRole('button', { name, exact: true })).toBeDisabled();
       }
       await expect(page.getByRole('button', { name: 'Save', exact: true })).toBeDisabled();
@@ -398,8 +398,8 @@ for (const touch of [false, true]) {
       }
       await expect(page.getByRole('button', { name: 'Align right', exact: true })).toBeEnabled();
       if (touch) await page.getByRole('button', { name: 'Hide text formatting', exact: true }).tap();
-      await action(page, 'Save As…', touch);
-      const dialog = page.getByRole('dialog', { name: 'Save As', exact: true });
+      await action(page, 'Save as…', touch);
+      const dialog = page.getByRole('dialog', { name: 'Save as', exact: true });
       await activate(dialog.getByRole('button', { name: 'Cancel', exact: true }), touch);
       await expect(input(page)).toHaveText(text);
     });
@@ -496,7 +496,7 @@ test('keyboard disclosure, Escape and Tab preserve visible focus and close on le
   await page.keyboard.press('Escape');
   await expect(menu(page)).not.toHaveAttribute('open', '');
   await expect(summary(page)).toBeFocused();
-  const commands = ['New document', 'Open document', 'Save As…', 'Export', 'Export Word', 'Page preview', 'Close', 'About Graphe'];
+  const commands = ['New document', 'Open document', 'Save as…', 'Export', 'Export Word', 'Page preview', 'Close', 'About Graphe'];
   await page.keyboard.press('Enter');
   for (const name of commands) {
     await page.keyboard.press('Tab');

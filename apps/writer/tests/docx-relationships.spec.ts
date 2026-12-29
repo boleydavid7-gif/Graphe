@@ -26,20 +26,20 @@ async function content(download: Download) {
 
 async function openFile(page: Page, bytes: Buffer, filename: string) {
   await page.getByRole('button', { name: 'Open', exact: true }).click();
-  const dialog = page.getByRole('dialog', { name: 'Open document', exact: true });
+  const dialog = page.getByRole('dialog', { name: 'Open', exact: true });
   const choosing = page.waitForEvent('filechooser');
-  await dialog.getByRole('button', { name: 'Open file…', exact: true }).click();
+  await dialog.getByRole('button', { name: 'Browse…', exact: true }).click();
   await (await choosing).setFiles({ name: filename, mimeType: media, buffer: bytes });
 }
 
 async function saveAs(page: Page, format: 'writer' | 'docx') {
-  await documentAction(page, 'Save As…');
-  const dialog = page.getByRole('dialog', { name: 'Save As', exact: true });
-  await dialog.getByRole('combobox', { name: 'File format', exact: true }).selectOption(format);
+  await documentAction(page, 'Save as…');
+  const dialog = page.getByRole('dialog', { name: 'Save as', exact: true });
+  await dialog.getByRole('combobox', { name: 'Save as type', exact: true }).selectOption(format);
   await expect(dialog.getByRole('checkbox')).toHaveCount(0);
-  await expect(dialog.getByRole('button', { name: 'Save copy', exact: true })).toBeEnabled();
+  await expect(dialog.getByRole('button', { name: 'Save', exact: true })).toBeEnabled();
   const downloading = page.waitForEvent('download');
-  await dialog.getByRole('button', { name: 'Save copy', exact: true }).click();
+  await dialog.getByRole('button', { name: 'Save', exact: true }).click();
   const download = await downloading;
   expect(download.suggestedFilename()).toMatch(new RegExp(`\\.${format}$`, 'i'));
   await expect(dialog).toHaveCount(0);
@@ -78,8 +78,8 @@ test('harmless DOCX auxiliaries open through the real UI, preserve originals loc
   await page.goto('/');
   await expect(page.getByRole('button', { name: 'Save', exact: true })).toBeEnabled();
   await openFile(page, original, '元の文書.docx');
-  await expect(page.getByRole('dialog', { name: 'Open document', exact: true })).toHaveCount(0);
-  await expect(page.getByRole('dialog', { name: 'DOCX preserved read-only', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('dialog', { name: 'Open', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('dialog', { name: 'Couldn’t open this DOCX document', exact: true })).toHaveCount(0);
   await expect(page.locator('.save-state')).toHaveText('Saved on this device');
   await readyPages(page);
   const initial = JSON.parse((await saveAs(page, 'writer')).toString('utf8')) as NativeFile;
@@ -128,7 +128,7 @@ test('harmless DOCX auxiliaries open through the real UI, preserve originals loc
   expect(zipPart(copy, 'word/theme/theme1.xml')).not.toContain('purl.oclc.org/ooxml/drawingml');
   expect(JSON.parse((await saveAs(page, 'writer')).toString('utf8'))).toEqual(persisted);
   await openFile(page, copy, 'edited-copy.docx');
-  await expect(page.getByRole('dialog', { name: 'Open document', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('dialog', { name: 'Open', exact: true })).toHaveCount(0);
   await expect(input(page)).toHaveText(updated);
   await expect(page.locator('.save-state')).toHaveText('Saved on this device');
   const reopened = JSON.parse((await saveAs(page, 'writer')).toString('utf8')) as NativeFile;
@@ -148,7 +148,7 @@ test('unsafe image and external relationships remain read-only with exact recove
   await page.goto('/');
   await expect(page.getByRole('button', { name: 'Save', exact: true })).toBeEnabled();
   await openFile(page, original, 'supported.docx');
-  await expect(page.getByRole('dialog', { name: 'Open document', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('dialog', { name: 'Open', exact: true })).toHaveCount(0);
   const initial = await input(page).textContent();
   await focusEditor(page);
   await page.keyboard.press('Control+End');
@@ -160,12 +160,12 @@ test('unsafe image and external relationships remain read-only with exact recove
   for (const name of ['unsupported-image.docx', 'unsupported-external-relationship.docx']) {
     const bytes = await readFile(new URL(name, directory));
     await openFile(page, bytes, name);
-    const preserved = page.getByRole('dialog', { name: 'DOCX preserved read-only', exact: true });
+    const preserved = page.getByRole('dialog', { name: 'Couldn’t open this DOCX document', exact: true });
     await expect(preserved).toBeVisible();
-    await expect(preserved).toContainText('Your current document is unchanged');
+    await expect(preserved).toContainText('The file wasn’t changed or added to your documents');
     expect(await preserved.locator('.compatibility-issues li').count()).toBeGreaterThan(0);
     const downloading = page.waitForEvent('download');
-    await preserved.getByRole('button', { name: 'Download original DOCX', exact: true }).click();
+    await preserved.getByRole('button', { name: 'Download original', exact: true }).click();
     expect(await content(await downloading)).toEqual(bytes);
     await preserved.getByRole('button', { name: 'Close', exact: true }).click();
     await expect(input(page)).toHaveText(current ?? '');

@@ -236,7 +236,7 @@ test('oversized edits and files fail without publishing, while empty native file
   reject(instance, { type: 'replace_text', text: '\n'.repeat(100_000) }, 'document_too_large');
   reject(instance, { type: 'replace_text', text: 'x'.repeat(200_001) }, 'document_too_large');
   const before = instance.snapshot();
-  const response = JSON.parse(instance.open_document(new Uint8Array(5 * 1024 * 1024 + 1)));
+  const response = JSON.parse(instance.open_document(new Uint8Array(32 * 1024 * 1024 + 1)));
   assert.equal(response.ok, false);
   assert.equal(response.error.code, 'document_too_large');
   assert.equal(instance.snapshot(), before);

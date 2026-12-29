@@ -1,3 +1,4 @@
+import { randomBytes } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { documentAction, focusEditor, readyPages } from './step7-test-helpers';
@@ -55,10 +56,10 @@ async function insertPng(page: Page) {
 }
 
 async function copyFile(page: Page, format: CopyFormat): Promise<Buffer> {
-  await documentAction(page, 'Save As…');
-  const dialog = page.getByRole('dialog', { name: 'Save As', exact: true });
-  await dialog.getByRole('combobox', { name: 'File format', exact: true }).selectOption(format);
-  const save = dialog.getByRole('button', { name: 'Save copy', exact: true });
+  await documentAction(page, 'Save as…');
+  const dialog = page.getByRole('dialog', { name: 'Save as', exact: true });
+  await dialog.getByRole('combobox', { name: 'Save as type', exact: true }).selectOption(format);
+  const save = dialog.getByRole('button', { name: 'Save', exact: true });
   await expect(save).toBeEnabled();
   const pending = page.waitForEvent('download');
   await save.click();
@@ -117,9 +118,9 @@ async function presentationPixels(page: Page) {
 
 async function openFile(page: Page, format: 'writer' | 'docx' | 'odt', bytes: Buffer, requirePages = true) {
   await documentAction(page, 'Open document');
-  const dialog = page.getByRole('dialog', { name: 'Open document', exact: true });
+  const dialog = page.getByRole('dialog', { name: 'Open', exact: true });
   const pending = page.waitForEvent('filechooser');
-  await dialog.getByRole('button', { name: 'Open file…', exact: true }).click();
+  await dialog.getByRole('button', { name: 'Browse…', exact: true }).click();
   await (await pending).setFiles({ name: `image-roundtrip.${format}`, buffer: bytes,
     mimeType: format === 'docx' ? 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
       : format === 'odt' ? 'application/vnd.oasis.opendocument.text' : 'application/json' });
@@ -271,7 +272,7 @@ test('local save, reload, native export and reopen retain original image bytes a
   await page.reload();
   await expect(page.getByRole('button', { name: 'Save', exact: true })).toBeEnabled();
   await documentAction(page, 'Open document');
-  const library = page.getByRole('dialog', { name: 'Open document', exact: true });
+  const library = page.getByRole('dialog', { name: 'Open', exact: true });
   await library.getByRole('button', { name: new RegExp(title) }).click();
   await expect(library).toHaveCount(0);
   await expect(renderedImages(page)).toHaveCount(1);
@@ -348,10 +349,10 @@ test('PDF export contains image objects, and formats without image support discl
   const pdf = await copyFile(page, 'pdf');
   expect(pdf.subarray(0, 5).toString()).toBe('%PDF-');
   expect(pdf.toString('latin1')).toMatch(/\/Subtype\s*\/Image/);
-  await documentAction(page, 'Save As…');
-  const dialog = page.getByRole('dialog', { name: 'Save As', exact: true });
-  await dialog.getByRole('combobox', { name: 'File format', exact: true }).selectOption('txt');
-  const save = dialog.getByRole('button', { name: 'Save copy', exact: true });
+  await documentAction(page, 'Save as…');
+  const dialog = page.getByRole('dialog', { name: 'Save as', exact: true });
+  await dialog.getByRole('combobox', { name: 'Save as type', exact: true }).selectOption('txt');
+  const save = dialog.getByRole('button', { name: 'Save', exact: true });
   if (await save.isEnabled()) await expect(dialog).toContainText(/image|picture/i);
   else await expect(dialog).toContainText(/image|picture|unsupported/i);
   await dialog.getByRole('button', { name: 'Cancel', exact: true }).click();
@@ -367,7 +368,7 @@ test('SVG, corrupt and oversized chosen files fail without changing saved conten
     { name: 'active.svg', mimeType: 'image/svg+xml', bytes: Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"><script>throw 1</script></svg>') },
     { name: 'broken.png', mimeType: 'image/png', bytes: Buffer.from([137, 80, 78, 71, 13, 10, 26, 10, 1, 2, 3]) },
     { name: 'repeated-ifd.png', mimeType: 'image/png', bytes: await readFile(new URL('repeated-ifd.png', fixtures)) },
-    { name: 'too-large.png', mimeType: 'image/png', bytes: Buffer.alloc(2 * 1024 * 1024 + 1) },
+    { name: 'too-large.png', mimeType: 'image/png', bytes: Buffer.alloc(8 * 1024 * 1024 + 1) },
   ];
   for (const entry of attempts) {
     await chooseImage(page, entry.bytes, entry.name, entry.mimeType);
@@ -419,7 +420,7 @@ test('inserting an image with approximated color metadata discloses the adjustme
   await expect(renderedImages(page)).toHaveCount(1);
   await expect(page.locator('.status-message')).toContainText(/approximated colors|approximated.*precision/i);
   const dialog = await properties(page);
-  await expect(dialog.getByRole('note')).toContainText(/approximates.*color|precision/i);
+  await expect(dialog.getByRole('note')).toContainText(/Colors may look different/);
   await dialog.getByRole('button', { name: 'Cancel', exact: true }).click();
   const persisted = images(await nativeFile(page))[0];
   expect(Buffer.from(persisted?.asset.bytes_base64 ?? '', 'base64')).toEqual(original);
@@ -618,4 +619,33 @@ test('centered image resize stays anchored when the viewport shifts during a ges
   const committed = await image.evaluate((element) => ({ x: Number(element.getAttribute('x')), width: Number(element.getAttribute('width')) }));
   expect(committed.width).toBeGreaterThan(initial.width);
   expect(Math.abs(committed.x + committed.width / 2 - initial.x - initial.width / 2)).toBeLessThanOrEqual(1);
+});
+
+test('a Word file near 10 MB of pictures saves, reopens and stays editable', async ({ page }) => {
+  test.setTimeout(90_000);
+  const picture = await readFile(new URL('../../../crates/office-core/tests/fixtures/images/asymmetric.jpg', import.meta.url));
+  // Real decodable pictures, each padded to 3 MB with valid JPEG comments that do not compress.
+  const comments = Array.from({ length: 48 }, () =>
+    Buffer.concat([Buffer.from([0xff, 0xfe, 0xff, 0xff]), randomBytes(0xfffd)]));
+  const large = Buffer.concat([picture.subarray(0, 2), ...comments, picture.subarray(2)]);
+  await start(page);
+  for (let count = 1; count <= 3; count += 1) {
+    await chooseImage(page, large, `large-${count}.jpg`, 'image/jpeg');
+    await expect(renderedImages(page)).toHaveCount(count);
+    await readyPages(page);
+    await page.keyboard.press('ArrowRight');
+  }
+  const word = await copyFile(page, 'docx');
+  expect(word.byteLength).toBeGreaterThan(9 * 1024 * 1024);
+  expect(word.byteLength).toBeLessThan(10 * 1024 * 1024);
+  await page.goto('/');
+  await expect(page.getByRole('button', { name: 'Save', exact: true })).toBeEnabled();
+  await page.locator('input[type="file"][accept*=".docx"]').setInputFiles({ name: 'Large.docx', mimeType: '', buffer: word });
+  await expect(renderedImages(page)).toHaveCount(3, { timeout: 30_000 });
+  await focusEditor(page);
+  await page.keyboard.insertText('Still editable');
+  await expect(editor(page)).toContainText('Still editable');
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(page.locator('.save-state')).toHaveText('Saved on this device');
+  await expect(page.getByRole('alert')).toHaveCount(0);
 });

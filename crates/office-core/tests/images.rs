@@ -7,7 +7,7 @@ use office_core::{
     MAX_DOCUMENT_IMAGES, MAX_IMAGE_ALT_TEXT_BYTES, MAX_IMAGE_BYTES, MAX_IMAGE_DIMENSION,
     OriginalSource, Paragraph, PropertyChange, RasterFormat, Section, Table, TableCell, TableRow,
     TextRun, Twips, WriterFile, deserialize_document, deserialize_writer_file, serialize_document,
-    serialize_writer_file,
+    serialize_writer_file, serialized_document_length,
 };
 use serde_json::{Value, json};
 
@@ -735,4 +735,18 @@ fn drag_reordering_changes_image_flow_without_changing_pixels_and_is_atomic() {
             .is_err()
     );
     assert_eq!(session.document(), &moved);
+}
+
+#[test]
+fn measured_length_is_exact_and_leaves_normal_serialization_complete() {
+    for document in [
+        illustrated(),
+        document(vec![paragraph("only", "quote \" slash \\ é😀")]),
+        document(vec![Block::Image(image()), paragraph("end", "")]),
+    ] {
+        let before = serialize_document(&document).unwrap();
+        assert_eq!(serialized_document_length(&document).unwrap(), before.len());
+        // Measuring must never leave its placeholder in a later save.
+        assert_eq!(serialize_document(&document).unwrap(), before);
+    }
 }

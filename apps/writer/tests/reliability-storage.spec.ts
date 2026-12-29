@@ -20,7 +20,7 @@ async function reopen(page: Page, title: string, text: string, touch: boolean) {
   await page.reload();
   await expect(save(page)).toBeEnabled();
   if (touch) await documentAction(page, 'Open document'); else await activate(page.getByRole('button', { name: 'Open', exact: true }), touch);
-  const dialog = page.getByRole('dialog', { name: 'Open document', exact: true });
+  const dialog = page.getByRole('dialog', { name: 'Open', exact: true });
   await activate(dialog.getByRole('button', { name: new RegExp(title) }), touch);
   await expect(dialog).toHaveCount(0);
   await expect(input(page)).toHaveText(text);
@@ -131,8 +131,8 @@ test('Save of a new blank document is not swallowed by the final in-flight autos
   await expect.poll(() => page.evaluate(() => (window as Window & { writerSaveHeld?: number }).writerSaveHeld)).toBe(2);
   try {
     await page.getByRole('button', { name: 'New', exact: true }).click();
-    await page.getByRole('dialog', { name: 'Save your changes?', exact: true })
-      .getByRole('button', { name: 'Discard changes', exact: true }).click();
+    await page.getByRole('dialog', { name: /^Save changes to / })
+      .getByRole('button', { name: 'Don’t save', exact: true }).click();
     await expect(input(page)).toHaveText('');
     await expect(status(page)).toHaveText('Not saved yet');
     await save(page).click();

@@ -52,12 +52,12 @@ async function original(page: Page): Promise<Buffer> {
 
 async function exportNative(page: Page): Promise<Buffer> {
   await documentAction(page, 'Export');
-  const dialog = page.getByRole('dialog', { name: 'Export Writer file', exact: true });
+  const dialog = page.getByRole('dialog', { name: 'Export with the original?', exact: true });
   await expect(dialog).toBeVisible();
   await expect(dialog).toContainText(/original/i);
   await expect(dialog).toContainText(/deleted|removed/i);
   const pending = page.waitForEvent('download');
-  await dialog.getByRole('button', { name: 'Download Writer file', exact: true }).click();
+  await dialog.getByRole('button', { name: 'Export', exact: true }).click();
   const download = await pending;
   expect(download.suggestedFilename()).toMatch(/\.writer$/);
   return downloaded(download);
@@ -191,14 +191,14 @@ test('unsupported DOCX stays read-only and its exact original is downloadable wi
   await focusEditor(page);
   await page.keyboard.insertText('Keep this unsaved work');
   await importDocx(page, 'writer-source-preservation.docx');
-  await page.getByRole('dialog', { name: 'Save your changes?', exact: true }).getByRole('button', { name: 'Discard changes', exact: true }).click();
-  const dialog = page.getByRole('dialog', { name: 'DOCX preserved read-only', exact: true });
+  await page.getByRole('dialog', { name: /^Save changes to / }).getByRole('button', { name: 'Don’t save', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: 'Couldn’t open this DOCX document', exact: true });
   await expect(dialog).toBeVisible();
   await expect(dialog).toContainText(/unsupported/i);
   await expect(page.locator('.editor-surface')).toHaveText('Keep this unsaved work');
   await expect(page.locator('.save-state')).toContainText('Unsaved');
   const pending = page.waitForEvent('download');
-  await dialog.getByRole('button', { name: 'Download original DOCX', exact: true }).click();
+  await dialog.getByRole('button', { name: 'Download original', exact: true }).click();
   expect(await downloaded(await pending)).toEqual(await readFile(fixtureUrl('writer-source-preservation.docx')));
   await dialog.getByRole('button', { name: 'Close', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Undo', exact: true })).toBeEnabled();
@@ -215,7 +215,7 @@ test('a DOCX preservation save failure keeps the prior live content, history and
     };
   });
   await importDocx(page);
-  await page.getByRole('dialog', { name: 'Save your changes?', exact: true }).getByRole('button', { name: 'Discard changes', exact: true }).click();
+  await page.getByRole('dialog', { name: /^Save changes to / }).getByRole('button', { name: 'Don’t save', exact: true }).click();
   await expect(page.getByRole('alert')).toContainText('storage is full');
   await expect(editor(page)).toHaveText('Prior live work');
   await expect(page.locator('.save-state')).toContainText('Unsaved');
@@ -252,7 +252,7 @@ test('DOCX editing is activated only after the original-preservation transaction
     };
   });
   await importDocx(page);
-  await page.getByRole('dialog', { name: 'Save your changes?', exact: true }).getByRole('button', { name: 'Discard changes', exact: true }).click();
+  await page.getByRole('dialog', { name: /^Save changes to / }).getByRole('button', { name: 'Don’t save', exact: true }).click();
   await expect.poll(() => page.evaluate(() => (window as Window & { docxPreservationHeld?: boolean }).docxPreservationHeld)).toBe(true);
   try {
     await expect(editor(page)).toHaveText('Keep the prior session until commit');
@@ -298,8 +298,8 @@ test('a native file with an unsupported retained source cannot replace the live 
   await page.getByLabel('Import Writer file', { exact: true }).setInputFiles({
     name: 'unsupported-source.writer', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(native)),
   });
-  await expect(page.getByRole('alert')).toContainText('unsupported');
-  await expect(page.getByRole('dialog', { name: 'DOCX preserved read-only', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('alert')).toContainText('has content Graphe can’t open yet');
+  await expect(page.getByRole('dialog', { name: 'Couldn’t open this DOCX document', exact: true })).toHaveCount(0);
   await expect(editor(page)).toHaveText(basicText);
   expect(await original(page)).toEqual(await readFile(fixtureUrl('supported-basic.docx')));
 });
@@ -366,11 +366,11 @@ test.describe('Common font compatibility choices', () => {
       await expect(preview).toContainText(`Uses ${substitute} — substitute, not the original font`);
       await expect(preview).toHaveAttribute('style', new RegExp(`font-family:.*${substitute}`));
 
-      await documentAction(page, 'Save As…');
-      const saveAs = page.getByRole('dialog', { name: 'Save As', exact: true });
-      await saveAs.getByRole('combobox', { name: 'File format', exact: true }).selectOption('writer');
+      await documentAction(page, 'Save as…');
+      const saveAs = page.getByRole('dialog', { name: 'Save as', exact: true });
+      await saveAs.getByRole('combobox', { name: 'Save as type', exact: true }).selectOption('writer');
       const nativePending = page.waitForEvent('download');
-      await saveAs.getByRole('button', { name: 'Save copy', exact: true }).click();
+      await saveAs.getByRole('button', { name: 'Save', exact: true }).click();
       const native = JSON.parse((await downloaded(await nativePending)).toString('utf8')) as NativeFile;
       const runs = native.document.sections.flatMap((section) =>
         section.blocks.flatMap((block) => block.content.runs));

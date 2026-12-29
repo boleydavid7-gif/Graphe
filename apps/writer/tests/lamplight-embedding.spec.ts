@@ -180,12 +180,12 @@ test.describe('trusted embedded mobile Writer', () => {
     })).toEqual({ status: 'Saved on this device', alerts: [] });
     const saved = await nativeRecords(frame);
     expect(saved).toHaveLength(1);
-    await menuAction(frame, 'Save As…');
+    await menuAction(frame, 'Save as…');
     // Connected Save As deliberately belongs to the host Files UI. This local
     // host stub uses the real postMessage protocol and waits for Rust bytes.
     const dialog = page.getByRole('dialog', { name: 'ProairetOS Save copy', exact: true });
     await expect(dialog).toBeVisible();
-    await expect(frame.getByRole('dialog', { name: 'Save As', exact: true })).toHaveCount(0);
+    await expect(frame.getByRole('dialog', { name: 'Save as', exact: true })).toHaveCount(0);
     await expect(dialog.getByRole('combobox', { name: 'File format', exact: true })).toHaveValue('writer');
     await dialog.getByRole('textbox', { name: 'Filename', exact: true }).fill('Embedded copy.writer');
     const requested = await page.evaluate(() => (window as HostFilesWindow).writerFileDialogs?.at(-1));
@@ -214,7 +214,7 @@ test.describe('trusted embedded mobile Writer', () => {
     expect(native.document.sections.flatMap((section) => section.blocks)
       .flatMap((block) => block.content.runs).map((run) => run.text).join('')).toBe(text);
     await expect(dialog).not.toBeVisible();
-    await expect(frame.locator('.status-message')).toHaveText('Saved in ProairetOS Files.');
+    await expect(frame.locator('.status-message')).toHaveText('Saved to ProairetOS Files.');
     await expect(content(frame)).toHaveText(text);
     expect(await nativeRecords(frame)).toEqual(saved);
     await page.reload();
@@ -222,7 +222,7 @@ test.describe('trusted embedded mobile Writer', () => {
     await expect(frame.getByRole('button', { name: 'Save', exact: true })).toBeEnabled();
     await theme(page);
     await menuAction(frame, 'Open document');
-    const library = frame.getByRole('dialog', { name: 'Open document', exact: true });
+    const library = frame.getByRole('dialog', { name: 'Open', exact: true });
     await library.getByRole('button', { name: /Embedded merge regression/ }).tap();
     await expect(library).toHaveCount(0);
     await expect(content(frame)).toHaveText(text);

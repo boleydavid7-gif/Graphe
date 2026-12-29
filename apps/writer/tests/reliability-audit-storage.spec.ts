@@ -97,7 +97,7 @@ for (const touch of [false, true]) {
       await page.reload();
       await expect(save(page)).toBeEnabled();
       await openLibrary(page, touch);
-      const dialog = page.getByRole('dialog', { name: 'Open document', exact: true });
+      const dialog = page.getByRole('dialog', { name: 'Open', exact: true });
       await activate(dialog.getByRole('button', { name: /Commit boundary audit/ }), touch);
       await expect(dialog).toHaveCount(0);
       await expect(input(page)).toHaveText('Saved e\u0301 👩🏽‍💻 العربية plus unsaved work');
@@ -137,7 +137,7 @@ for (const touch of [false, true]) {
       });
       const before = await stored(page);
       await openLibrary(page, touch);
-      const dialog = page.getByRole('dialog', { name: 'Open document', exact: true });
+      const dialog = page.getByRole('dialog', { name: 'Open', exact: true });
       for (const entry of [/Corrupt native audit/, /Mismatched native audit/]) {
         await activate(dialog.getByRole('button', { name: entry }), touch);
         await expect(dialog.getByRole('alert')).toBeVisible();

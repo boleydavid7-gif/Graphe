@@ -19,7 +19,7 @@ mod wire;
 use office_core::{
     Block, CharacterFormat, Document, DocumentSession, Id, OriginalSource, Paragraph, Section,
     TextColor, TextCoordinates, Transaction, WriterFile, deserialize_writer_file,
-    serialize_document, serialize_writer_file,
+    serialize_writer_file, serialized_document_length,
 };
 use office_docx::{CompatibilityReport, DocxImportOutcome};
 use serde::Serialize;
@@ -27,8 +27,16 @@ use unicode_segmentation::UnicodeSegmentation;
 use wire::{BrowserSelection, Command, Point, View};
 pub use wire::{CompatibilityDiagnosticView, CompatibilityReportView};
 
-/// Maximum native input/output size accepted by the first browser prototype.
-pub const MAX_DOCUMENT_BYTES: usize = 5 * 1024 * 1024;
+/// Maximum native file, export and stored document size in the browser.
+///
+/// This is the core native budget: an imported file is retained exactly, as
+/// base64, beside the editable document and its images, so the native file is
+/// several times larger than the file a person opened.
+pub const MAX_DOCUMENT_BYTES: usize = office_core::MAX_WRITER_FILE_BYTES;
+/// Maximum DOCX, ODT, RTF or TXT input opened in the browser.
+pub const MAX_IMPORT_BYTES: usize = 10 * 1024 * 1024;
+/// Maximum text in one command, such as a paste, before other limits apply.
+const MAX_COMMAND_BYTES: usize = 5 * 1024 * 1024;
 const MAX_UTF16: usize = 200_000;
 const MAX_PARAGRAPHS: usize = 2_000;
 const HISTORY_LIMIT: usize = 20;
@@ -69,7 +77,21 @@ convert_error!(office_core::PositionError, "invalid_selection");
 convert_error!(office_core::EditError, "invalid_edit");
 convert_error!(office_core::TransactionError, "transaction_rejected");
 convert_error!(office_core::HistoryError, "history_unavailable");
-convert_error!(office_core::PersistenceError, "invalid_file");
+impl From<office_core::PersistenceError> for EngineError {
+    fn from(error: office_core::PersistenceError) -> Self {
+        // The browser uses the complete native budget, so core reports it first.
+        if matches!(
+            error,
+            office_core::PersistenceError::LimitExceeded {
+                resource: "writer_file_bytes",
+                ..
+            }
+        ) {
+            return limit_error();
+        }
+        Self::new("invalid_file", error.to_string())
+    }
+}
 convert_error!(office_docx::ConversionError, "invalid_docx");
 
 #[derive(Clone)]
@@ -142,7 +164,7 @@ impl BrowserEngine {
     /// A rejected command never publishes document mutations. One accepted edit
     /// command is at most one core transaction and one undo step.
     pub fn dispatch(&mut self, json: &str) -> String {
-        if json.len() > MAX_DOCUMENT_BYTES * 2 {
+        if json.len() > MAX_COMMAND_BYTES * 2 {
             return self.response(Err(limit_error()));
         }
         let result = serde_json::from_str::<Command>(json)
@@ -172,7 +194,7 @@ impl BrowserEngine {
     }
 
     fn import_word(&mut self, bytes: &[u8], filename: &str) -> Result<(), EngineError> {
-        if bytes.len() > MAX_DOCUMENT_BYTES {
+        if bytes.len() > MAX_IMPORT_BYTES {
             return Err(limit_error());
         }
         let document_id = self.allocate_id()?;
@@ -779,9 +801,7 @@ impl BrowserEngine {
     }
 
     fn check_candidate(&self, document: &Document) -> Result<(), EngineError> {
-        let bytes = checked_document(document)?;
-        if bytes
-            .len()
+        if checked_document(document)?
             .checked_add(self.source_overhead)
             .is_none_or(|length| length > MAX_DOCUMENT_BYTES)
         {
@@ -795,7 +815,7 @@ fn checked_file(
     document: &Document,
     source: Option<OriginalSource>,
 ) -> Result<(Vec<u8>, usize), EngineError> {
-    let document_length = checked_document(document)?.len();
+    let document_length = checked_document(document)?;
     let file = match source {
         Some(source) => WriterFile::with_original_source(document.clone(), source)?,
         None => WriterFile::new(document.clone()),
@@ -852,15 +872,19 @@ fn normalization_warnings(report: &CompatibilityReport) -> wire::CompatibilityRe
 fn unsupported_docx(report: CompatibilityReport) -> EngineError {
     EngineError {
         code: "unsupported_docx".into(),
-        message: "This DOCX contains unsupported content. Its original is preserved read-only; no editable copy was opened.".into(),
+        message: "This document has content Graphe can’t open yet.".into(),
         compatibility: Some(wire::CompatibilityReportView {
             omitted_diagnostics: report.omitted_diagnostics,
-            diagnostics: report.diagnostics.into_iter().map(|item| wire::CompatibilityDiagnosticView {
-                kind: item.kind.code().into(),
-                part: item.part,
-                path: item.path,
-                message: item.message,
-            }).collect(),
+            diagnostics: report
+                .diagnostics
+                .into_iter()
+                .map(|item| wire::CompatibilityDiagnosticView {
+                    kind: item.kind.code().into(),
+                    part: item.part,
+                    path: item.path,
+                    message: item.message,
+                })
+                .collect(),
         }),
     }
 }
@@ -887,7 +911,8 @@ fn first_cursor(document: &Document) -> Option<BrowserSelection> {
     })
 }
 
-fn checked_document(document: &Document) -> Result<Vec<u8>, EngineError> {
+/// Checks every browser budget and returns the exact native document length.
+fn checked_document(document: &Document) -> Result<usize, EngineError> {
     let mut units = 0usize;
     let mut paragraphs = 0usize;
     let mut runs = 0usize;
@@ -922,17 +947,17 @@ fn checked_document(document: &Document) -> Result<Vec<u8>, EngineError> {
     if paragraphs > MAX_PARAGRAPHS || units > MAX_UTF16 || runs > 20_000 {
         return Err(limit_error());
     }
-    let bytes = serialize_document(document)?;
-    if bytes.len() > MAX_DOCUMENT_BYTES {
+    let length = serialized_document_length(document)?;
+    if length > MAX_DOCUMENT_BYTES {
         return Err(limit_error());
     }
-    Ok(bytes)
+    Ok(length)
 }
 
 fn limit_error() -> EngineError {
     EngineError::new(
         "document_too_large",
-        "This browser prototype supports at most 5 MiB, 200,000 UTF-16 units, 2,000 paragraphs/sections, 20,000 runs, 128 styles and 32 inheritance levels. The active document is unchanged.",
+        "This browser prototype supports at most 10 MiB files (32 MiB for Writer files), 200,000 UTF-16 units, 2,000 paragraphs/sections, 20,000 runs, 128 styles and 32 inheritance levels. The active document is unchanged.",
     )
 }
 

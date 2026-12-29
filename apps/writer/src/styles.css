@@ -1546,7 +1546,7 @@ img.writer-lantern { display: block; object-fit: contain; width: 33px; height: 3
 :root[data-writer-appearance] .import-notice { background: var(--writer-surface-raised); color: var(--writer-text); border-color: var(--writer-border); }
 
 /* Embedded in ProairetOS: the host provides navigation; document title is the primary heading. */
-:root[data-writer-appearance] .top-bar .identity { display: none; }
+:root[data-files-host] .top-bar .identity { display: none; }
 :root[data-writer-appearance] .top-bar .title-area { border-left: 0; padding-left: 0; }
 
 
@@ -2463,4 +2463,28 @@ img.writer-lantern { display: block; object-fit: contain; width: 33px; height: 3
 @media (pointer: coarse) {
   .writer-color-automatic, .writer-color-close, .writer-color-custom { min-height: 44px; }
   .writer-color-choice { width: min(330px, calc(100vw - 16px)); }
+}
+
+/* Inside ProairetOS on a phone, its own bar already names the app. */
+@media (max-width: 620px) {
+  :root[data-files-host] .top-bar .identity { display: none; }
+}
+
+/* Dialogs after Windows 11's content dialog (20/28 title, 14/20 text, 8 px corners, a footer of equal buttons) with
+   Ubuntu's button order: Cancel first, the suggested action last, stacked with it on top when they do not fit. */
+dialog, dialog[open][class] { padding: 24px 24px 0; border-radius: 8px; }
+.dialog-heading { padding-bottom: 0; }
+.dialog-heading h2 { font-size: 20px; font-weight: 600; line-height: 28px; letter-spacing: 0; }
+dialog p { font-size: 14px; line-height: 20px; }
+dialog .dialog-actions {
+  position: sticky; bottom: 0; flex-wrap: nowrap; gap: 8px; margin: 24px -24px 0; padding: 16px 24px;
+  border-top: 1px solid var(--writer-border); background: var(--writer-surface);
+}
+dialog .dialog-actions > button, :root dialog .dialog-actions > button.primary-button { flex: 1 1 0; min-width: 0; min-height: 36px; border-radius: 4px; font-size: 14px; }
+dialog .dialog-actions > .destructive-button { color: var(--writer-danger, #ef9a86); }
+:root[data-writer-appearance='light'] dialog .dialog-actions > .destructive-button { color: #a3341f; }
+@media (pointer: coarse) { dialog .dialog-actions > button, :root dialog .dialog-actions > button.primary-button { min-height: 44px; } }
+@media (max-width: 480px) {
+  dialog .dialog-actions:has(> button:nth-of-type(3)) { flex-direction: column-reverse; }
+  dialog .dialog-actions:has(> button:nth-of-type(3)) > button { flex: none; width: 100%; }
 }

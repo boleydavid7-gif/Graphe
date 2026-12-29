@@ -73,7 +73,7 @@ specified in [SAVE_COPY.md](SAVE_COPY.md).
   The warning is explicit even when a particular document is currently simple.
 
 TXT has a 16 MiB decoded UTF-8 / 10,000-paragraph adapter limit. Browser limits
-remain lower: 5 MiB native files, 2,000 paragraphs and existing text/run budgets.
+remain lower: 10 MiB imported files, 2,000 paragraphs and existing text/run budgets.
 
 ## ODT and RTF profiles
 

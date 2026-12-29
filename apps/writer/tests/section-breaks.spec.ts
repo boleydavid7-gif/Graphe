@@ -18,11 +18,11 @@ async function start(page: Page) {
 }
 
 async function exportNative(page: Page): Promise<NativeFile> {
-  await documentAction(page, 'Save As…');
-  const dialog = page.getByRole('dialog', { name: 'Save As', exact: true });
-  await dialog.getByRole('combobox', { name: 'File format', exact: true }).selectOption('writer');
+  await documentAction(page, 'Save as…');
+  const dialog = page.getByRole('dialog', { name: 'Save as', exact: true });
+  await dialog.getByRole('combobox', { name: 'Save as type', exact: true }).selectOption('writer');
   const waiting = page.waitForEvent('download');
-  await dialog.getByRole('button', { name: 'Save copy', exact: true }).click();
+  await dialog.getByRole('button', { name: 'Save', exact: true }).click();
   const file = await waiting;
   const path = await file.path();
   if (!path) throw new Error('The native file was not downloaded');
@@ -64,9 +64,9 @@ test('section breaks retain contents, enable independent landscape layout, and r
 
   await page.getByRole('button', { name: 'Layout', exact: true }).click();
   await page.getByRole('button', { name: 'Remove section break…', exact: true }).click();
-  const confirm = page.getByRole('dialog', { name: 'Remove section break', exact: true });
-  await expect(confirm).toContainText('preceding section');
-  await confirm.getByRole('button', { name: 'Remove break', exact: true }).click();
+  const confirm = page.getByRole('dialog', { name: 'Remove section break?', exact: true });
+  await expect(confirm).toContainText('the section before it');
+  await confirm.getByRole('button', { name: 'Remove', exact: true }).click();
   await expect(confirm).toHaveCount(0);
   await readyPages(page);
   const after = await exportNative(page);

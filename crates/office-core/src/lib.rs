@@ -90,7 +90,7 @@ pub use image::{
 pub use persistence::{
     MAX_WRITER_FILE_BYTES, PersistenceError, WRITER_EXTENSION, WRITER_FORMAT_NAME,
     WRITER_FORMAT_VERSION, deserialize_document, deserialize_writer_file, serialize_document,
-    serialize_writer_file,
+    serialize_writer_file, serialized_document_length,
 };
 pub use position::{DocumentPosition, OffsetUnit, PositionError, Selection};
 pub use transaction::{

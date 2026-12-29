@@ -14,11 +14,11 @@ interface NativeFile {
 }
 
 async function nativeCopy(page: Page): Promise<NativeFile> {
-  await documentAction(page, 'Save As…');
-  const dialog = page.getByRole('dialog', { name: 'Save As', exact: true });
-  await dialog.getByRole('combobox', { name: 'File format', exact: true }).selectOption('writer');
+  await documentAction(page, 'Save as…');
+  const dialog = page.getByRole('dialog', { name: 'Save as', exact: true });
+  await dialog.getByRole('combobox', { name: 'Save as type', exact: true }).selectOption('writer');
   const pending = page.waitForEvent('download');
-  await dialog.getByRole('button', { name: 'Save copy', exact: true }).click();
+  await dialog.getByRole('button', { name: 'Save', exact: true }).click();
   const path = await (await pending).path();
   if (!path) throw new Error('Missing native inspection download');
   return JSON.parse((await readFile(path)).toString('utf8')) as NativeFile;
@@ -32,9 +32,9 @@ test('Details inspector controls update Rust formatting, history, preview and sa
   await expect(page.getByRole('button', { name: 'Save', exact: true })).toBeEnabled();
   await readyPages(page);
   await page.getByRole('button', { name: 'Open', exact: true }).click();
-  const open = page.getByRole('dialog', { name: 'Open document', exact: true });
+  const open = page.getByRole('dialog', { name: 'Open', exact: true });
   const chooser = page.waitForEvent('filechooser');
-  await open.getByRole('button', { name: 'Open file…', exact: true }).click();
+  await open.getByRole('button', { name: 'Browse…', exact: true }).click();
   await (await chooser).setFiles({
     name: 'project-notes.writer', mimeType: 'application/octet-stream',
     buffer: await readFile(new URL('../../../tests/fixtures/native/project-notes.writer', import.meta.url)),

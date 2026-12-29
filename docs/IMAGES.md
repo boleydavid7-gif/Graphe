@@ -34,7 +34,7 @@ before full raster decoding:
 
 | Resource | Limit |
 | --- | --- |
-| Browser image insertion | 2 MiB encoded input per image |
+| Browser image insertion | 8 MiB encoded input per image |
 | Core/imported raster | 8 MiB encoded input per image |
 | Raster width or height | 8,192 pixels |
 | Decoded raster | 16,000,000 pixels per image |
@@ -45,11 +45,12 @@ before full raster decoding:
 | EXIF payload | 256 KiB |
 | Complete native file, including retained original source | 32 MiB |
 
-The browser prototype has a stricter **5 MiB complete native document** budget,
-including JSON/base64 and any retained imported source. Multiple source copies
-can reach it before the core raster limits. Failed insertions/imports preserve
-the current session and report the limit; this milestone does not increase the
-storage or embedding-bridge budgets.
+The browser uses the same limits. The 32 MiB native budget includes JSON/base64
+and any retained imported source, so several source copies can reach it before
+the raster limits. The pixel limit is for the whole document: one 12-megapixel
+photo fits, two do not. Failed insertions/imports preserve the current session
+and report the limit. ProairetOS exchanges files up to 10 MiB (32 MiB for native
+Writer files).
 
 These limits bound supported input; they are not a total-process memory promise.
 Encoded originals, derived PNGs, temporary decoder buffers, layout, undo records

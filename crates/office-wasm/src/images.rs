@@ -11,7 +11,7 @@ use crate::{
 };
 
 /// Keep encoded input bounded independently of the full native document limit.
-const MAX_BROWSER_IMAGE_BYTES: usize = 2 * 1024 * 1024;
+const MAX_BROWSER_IMAGE_BYTES: usize = office_core::MAX_IMAGE_BYTES;
 
 pub(super) struct ImageUpdate {
     pub width_pt: Option<f64>,
@@ -191,7 +191,7 @@ impl BrowserEngine {
         if bytes.len() > MAX_BROWSER_IMAGE_BYTES {
             return Err(EngineError::new(
                 "image_too_large",
-                "Choose a PNG or JPEG of at most 2 MiB. The document is unchanged.",
+                "Choose a PNG or JPEG of at most 8 MiB. The document is unchanged.",
             ));
         }
         if self.selected_image.is_some() {

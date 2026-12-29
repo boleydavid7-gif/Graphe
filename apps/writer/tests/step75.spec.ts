@@ -58,15 +58,15 @@ async function downloaded(download: Download) {
 
 /** Use the compact Save As dialog and current Rust assessment. */
 async function saveAs(page: Page, format: FileFormat, filename?: string) {
-  await documentAction(page, 'Save As…');
-  const dialog = page.getByRole('dialog', { name: 'Save As', exact: true });
+  await documentAction(page, 'Save as…');
+  const dialog = page.getByRole('dialog', { name: 'Save as', exact: true });
   await expect(dialog).toBeVisible();
-  await dialog.getByRole('combobox', { name: 'File format', exact: true }).selectOption(format);
-  if (filename) await dialog.getByRole('textbox', { name: 'Filename', exact: true }).fill(filename);
+  await dialog.getByRole('combobox', { name: 'Save as type', exact: true }).selectOption(format);
+  if (filename) await dialog.getByRole('textbox', { name: 'File name', exact: true }).fill(filename);
   await expect(dialog.getByRole('checkbox')).toHaveCount(0);
-  await expect(dialog.getByRole('button', { name: 'Save copy', exact: true })).toBeEnabled();
+  await expect(dialog.getByRole('button', { name: 'Save', exact: true })).toBeEnabled();
   const pending = page.waitForEvent('download');
-  await dialog.getByRole('button', { name: 'Save copy', exact: true }).click();
+  await dialog.getByRole('button', { name: 'Save', exact: true }).click();
   const download = await pending;
   expect(download.suggestedFilename()).toMatch(new RegExp(`\\.${format}$`, 'i'));
   await expect(dialog).toHaveCount(0);
@@ -76,10 +76,10 @@ async function saveAs(page: Page, format: FileFormat, filename?: string) {
 /** Exercise Open -> Open file, rather than importing through a hidden engine hook. */
 async function openFile(page: Page, format: FileFormat, bytes: Buffer, filename: string) {
   await page.getByRole('button', { name: 'Open', exact: true }).click();
-  const dialog = page.getByRole('dialog', { name: 'Open document', exact: true });
+  const dialog = page.getByRole('dialog', { name: 'Open', exact: true });
   await expect(dialog).toBeVisible();
   const chosen = page.waitForEvent('filechooser');
-  await dialog.getByRole('button', { name: 'Open file…', exact: true }).click();
+  await dialog.getByRole('button', { name: 'Browse…', exact: true }).click();
   await (await chosen).setFiles({ name: filename, mimeType: media[format], buffer: bytes });
 }
 
@@ -110,7 +110,7 @@ for (const format of ['docx', 'odt', 'rtf', 'txt'] as const) {
     try {
       await start(other);
       await openFile(other, format, original.bytes, original.filename);
-      await expect(other.getByRole('dialog', { name: 'Open document', exact: true })).toHaveCount(0);
+      await expect(other.getByRole('dialog', { name: 'Open', exact: true })).toHaveCount(0);
       await expect(input(other).locator('p')).toHaveCount(2);
       await expect(input(other).locator('p').first()).toHaveText(initial);
       await expect(input(other).locator('p').last()).toHaveText(second);
@@ -154,7 +154,7 @@ for (const format of ['docx', 'odt', 'rtf', 'txt'] as const) {
       const exported = await saveAs(other, format, `edited-${format}.${format}`);
       await expect(other.locator('.save-state')).toHaveText('Saved on this device');
       await openFile(other, format, exported.bytes, exported.filename);
-      await expect(other.getByRole('dialog', { name: 'Open document', exact: true })).toHaveCount(0);
+      await expect(other.getByRole('dialog', { name: 'Open', exact: true })).toHaveCount(0);
       await expect(input(other).locator('p').first()).toHaveText(edited);
       await expect(input(other).locator('p').last()).toHaveText(second);
       await waitSaved(other);
@@ -193,18 +193,18 @@ test('a brief meaningful-loss warning follows the format and one Save copy prese
   await page.getByRole('textbox', { name: 'Document title', exact: true }).fill('File format review');
   await waitSaved(page);
   const before = await readNative(page);
-  await documentAction(page, 'Save As…');
-  const dialog = page.getByRole('dialog', { name: 'Save As', exact: true });
-  await dialog.getByRole('combobox', { name: 'File format', exact: true }).selectOption('txt');
+  await documentAction(page, 'Save as…');
+  const dialog = page.getByRole('dialog', { name: 'Save as', exact: true });
+  await dialog.getByRole('combobox', { name: 'Save as type', exact: true }).selectOption('txt');
   const warning = dialog.getByRole('note', { name: 'Format warning', exact: true });
   await expect(warning).toContainText(/format|bold|text/i);
   await expect(dialog.getByRole('checkbox')).toHaveCount(0);
-  await expect(dialog.getByRole('button', { name: 'Save copy', exact: true })).toBeEnabled();
+  await expect(dialog.getByRole('button', { name: 'Save', exact: true })).toBeEnabled();
   await page.screenshot({ path: '../../docs/images/writer-file-formats.png' });
-  await dialog.getByRole('combobox', { name: 'File format', exact: true }).selectOption('rtf');
+  await dialog.getByRole('combobox', { name: 'Save as type', exact: true }).selectOption('rtf');
   await expect(warning).toHaveCount(0);
   await expect(dialog.getByRole('checkbox')).toHaveCount(0);
-  await expect(dialog.getByRole('button', { name: 'Save copy', exact: true })).toBeEnabled();
+  await expect(dialog.getByRole('button', { name: 'Save', exact: true })).toBeEnabled();
   await dialog.getByRole('button', { name: 'Cancel', exact: true }).click();
   await expect(page.locator('[data-testid="editor"]:focus, summary[aria-label="Document options"]:focus')).toHaveCount(1);
   expect(await readNative(page)).toEqual(before);
@@ -229,11 +229,11 @@ test('a brief meaningful-loss warning follows the format and one Save copy prese
   await expect(input(page)).toBeFocused();
 
   await page.keyboard.press('Control+Shift+s');
-  await dialog.getByRole('combobox', { name: 'File format', exact: true }).selectOption('txt');
+  await dialog.getByRole('combobox', { name: 'Save as type', exact: true }).selectOption('txt');
   await expect(warning).toBeVisible();
   await expect(dialog.getByRole('checkbox')).toHaveCount(0);
   const copy = page.waitForEvent('download');
-  await dialog.getByRole('button', { name: 'Save copy', exact: true }).click();
+  await dialog.getByRole('button', { name: 'Save', exact: true }).click();
   await page.keyboard.type('+');
   await copy;
   await expect(input(page)).toHaveText('Keep this rich text — e\u0301 👩🏽‍💻!?+');
@@ -248,11 +248,11 @@ test('unsupported RTF retains exact original and cannot replace the active local
   const before = await readNative(page);
   const original = Buffer.from('{\\rtf1\\ansi\\trowd\\cellx1000 Unsupported table\\cell\\row}', 'ascii');
   await openFile(page, 'rtf', original, 'unsupported-table.rtf');
-  const dialog = page.getByRole('dialog', { name: 'RTF preserved read-only', exact: true });
+  const dialog = page.getByRole('dialog', { name: 'Couldn’t open this RTF document', exact: true });
   await expect(dialog).toBeVisible();
-  await expect(dialog).toContainText('current document is unchanged');
+  await expect(dialog).toContainText('The file wasn’t changed or added to your documents');
   const pending = page.waitForEvent('download');
-  await dialog.getByRole('button', { name: 'Download original RTF', exact: true }).click();
+  await dialog.getByRole('button', { name: 'Download original', exact: true }).click();
   expect(await downloaded(await pending)).toEqual(original);
   await dialog.getByRole('button', { name: 'Close', exact: true }).click();
   expect(await readNative(page)).toEqual(before);
@@ -269,7 +269,7 @@ test('Open file reports corrupted RTF and export-only PDF inside the dialog with
     ['pdf', Buffer.from('%PDF-1.7\n', 'ascii'), 'print-only.pdf'],
   ] as const) {
     await openFile(page, format, bytes, filename);
-    const dialog = page.getByRole('dialog', { name: 'Open document', exact: true });
+    const dialog = page.getByRole('dialog', { name: 'Open', exact: true });
     await expect(dialog.getByRole('alert')).toBeVisible();
     if (format === 'pdf') await expect(dialog.getByRole('alert')).toContainText('PDF is export only');
     await dialog.getByRole('button', { name: 'Cancel', exact: true }).click();

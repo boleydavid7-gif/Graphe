@@ -32,7 +32,7 @@ const media: Record<Format | 'writer', string> = {
   odt: 'application/vnd.oasis.opendocument.text', rtf: 'application/rtf',
 };
 const input = (page: Page) => page.getByRole('textbox', { name: 'Document content', exact: true });
-const opening = (page: Page) => page.getByRole('dialog', { name: 'Open document', exact: true });
+const opening = (page: Page) => page.getByRole('dialog', { name: 'Open', exact: true });
 const notice = (page: Page) => page.getByRole('complementary', { name: 'Import formatting notice', exact: true });
 const paragraphs = (file: NativeFile) => file.document.sections.flatMap((section) => section.blocks.map((block) => block.content));
 const texts = (file: NativeFile) => paragraphs(file).map((paragraph) => paragraph.runs.map((run) => run.text).join(''));
@@ -56,7 +56,7 @@ async function start(page: Page) {
 async function chooseFile(page: Page, format: Format, bytes: Buffer, filename: string, touch: boolean) {
   await command(page, 'Open document', touch);
   const choosing = page.waitForEvent('filechooser');
-  await activate(opening(page).getByRole('button', { name: 'Open file…', exact: true }), touch);
+  await activate(opening(page).getByRole('button', { name: 'Browse…', exact: true }), touch);
   await (await choosing).setFiles({ name: filename, mimeType: media[format], buffer: bytes });
 }
 
@@ -76,10 +76,10 @@ async function downloadBytes(download: Download) {
 }
 
 async function copy(page: Page, format: Format | 'writer', touch: boolean, meaningful = false) {
-  await command(page, 'Save As…', touch);
-  const dialog = page.getByRole('dialog', { name: 'Save As', exact: true });
-  await dialog.getByRole('combobox', { name: 'File format', exact: true }).selectOption(format);
-  await dialog.getByRole('textbox', { name: 'Filename', exact: true }).fill(`Phase 2 copy.${format}`);
+  await command(page, 'Save as…', touch);
+  const dialog = page.getByRole('dialog', { name: 'Save as', exact: true });
+  await dialog.getByRole('combobox', { name: 'Save as type', exact: true }).selectOption(format);
+  await dialog.getByRole('textbox', { name: 'File name', exact: true }).fill(`Phase 2 copy.${format}`);
   await expect(dialog.getByRole('checkbox')).toHaveCount(0);
   const warning = dialog.getByRole('note', { name: 'Format warning', exact: true });
   if (meaningful) {
@@ -87,7 +87,7 @@ async function copy(page: Page, format: Format | 'writer', touch: boolean, meani
     expect((await warning.innerText()).length).toBeLessThan(500);
   } else if (format === 'writer') await expect(warning).toHaveCount(0);
   const pending = page.waitForEvent('download');
-  await activate(dialog.getByRole('button', { name: 'Save copy', exact: true }), touch);
+  await activate(dialog.getByRole('button', { name: 'Save', exact: true }), touch);
   const download = await pending;
   expect(download.suggestedFilename()).toBe(`Phase 2 copy.${format}`);
   await expect(dialog).toHaveCount(0);
@@ -207,12 +207,12 @@ for (const touch of [false, true]) {
       for (const item of cases) {
         const bytes = await readFile(new URL(item.path, import.meta.url));
         await chooseFile(page, item.format, bytes, `Unsupported.${item.format}`, touch);
-        const preserved = page.getByRole('dialog', { name: `${item.format.toUpperCase()} preserved read-only`, exact: true });
+        const preserved = page.getByRole('dialog', { name: `Couldn’t open this ${item.format.toUpperCase()} document`, exact: true });
         await expect(preserved).toBeVisible();
-        await expect(preserved).toContainText('Your current document is unchanged');
+        await expect(preserved).toContainText('The file wasn’t changed or added to your documents');
         expect(await preserved.locator('.compatibility-issues li').count()).toBeGreaterThan(0);
         const downloading = page.waitForEvent('download');
-        await activate(preserved.getByRole('button', { name: `Download original ${item.format.toUpperCase()}`, exact: true }), touch);
+        await activate(preserved.getByRole('button', { name: 'Download original', exact: true }), touch);
         expect(await downloadBytes(await downloading)).toEqual(bytes);
         await activate(preserved.getByRole('button', { name: 'Close', exact: true }), touch);
         expect(await copy(page, 'writer', touch)).toEqual(before);

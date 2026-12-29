@@ -810,7 +810,7 @@ announced inside the active modal rather than behind its inert backdrop.
 
 ### Resource bounds, verification, and delivery
 
-The browser adapter limits accepted and produced native files to 5 MiB, total
+The browser adapter limits accepted and produced native files to 32 MiB, total
 paragraph text to 200,000 UTF-16 code units, and documents to 2,000 paragraphs,
 2,000 sections, and 20,000 text runs. At most 128 named styles with inheritance
 depth at most 32 bound worst-case presentation and selection work. Its session
@@ -916,7 +916,7 @@ has succeeded. This supersedes exact-formatting-only acceptance above.
 The user selected preserving unsupported originals before editing. Browser DOCX
 import therefore uses a detached engine, then saves its complete source-bearing
 `WriterFile` through the existing IndexedDB transaction before replacing the live
-session. Source overhead counts toward the complete 5 MiB browser file budget.
+session. Source overhead counts toward the complete 32 MiB browser file budget.
 Errors or stale origins preserve live content/history/dirty state. Native-file
 imports keep their existing explicit-save behavior. Unsupported DOCX sources
 remain available in a read-only diagnostic dialog and are not silently added to

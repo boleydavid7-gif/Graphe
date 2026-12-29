@@ -291,6 +291,22 @@ pub fn serialize_document(document: &Document) -> Result<Vec<u8>, PersistenceErr
     serialize_parts(document, None)
 }
 
+/// Exact length of [`serialize_document`]'s output, without encoding pictures.
+///
+/// Editors check the size budget on every change; encoding megabytes of
+/// unchanged pictures for a length would make typing slow.
+///
+/// # Errors
+/// Returns the same validation and size errors as [`serialize_document`].
+pub fn serialized_document_length(document: &Document) -> Result<usize, PersistenceError> {
+    let (bytes, omitted) = crate::image::without_image_bytes(|| serialize_document(document));
+    let length = bytes?.len().saturating_add(omitted);
+    if length > MAX_WRITER_FILE_BYTES {
+        return Err(file_limit(length));
+    }
+    Ok(length)
+}
+
 fn serialize_parts(
     document: &Document,
     source: Option<&OriginalSource>,
