@@ -34,7 +34,7 @@ function alignmentFor(rect: LayoutRect, page: LayoutPage): Alignment {
 }
 
 /** Rust supplies all persisted placement. Pointer previews never change document data. */
-export function ImageLayer({ page, images, urls, selectedId, onSelect, onResize, onMove, unitsPerPoint = 64, disabled = false }: {
+export function ImageLayer({ page, images, urls, selectedId, onSelect, onResize, onMove, unitsPerPoint = 64, disabled = false, revision }: {
   readonly page: LayoutPage;
   readonly images: readonly ImageView[];
   readonly urls: ReadonlyMap<string, string>;
@@ -44,6 +44,8 @@ export function ImageLayer({ page, images, urls, selectedId, onSelect, onResize,
   readonly onMove?: (id: string, alignment: Alignment, clientX: number, clientY: number) => boolean;
   readonly unitsPerPoint?: number;
   readonly disabled?: boolean;
+  /** The displayed document revision; pages an edit left alone keep their identity. */
+  readonly revision?: string;
 }) {
   const group = useRef<SVGGElement>(null);
   const active = useRef<Gesture | null>(null);
@@ -56,7 +58,7 @@ export function ImageLayer({ page, images, urls, selectedId, onSelect, onResize,
     // A new immutable page snapshot is Rust's acknowledgement, including an
     // undo/replacement received before the original edit finished laying out.
     if (pending.current) { pending.current = false; setPreview(null); }
-  }, [page]);
+  }, [page, revision]);
   const editable = !disabled && !!onSelect && !!onResize && !!onMove;
   useEffect(() => {
     const element = group.current;

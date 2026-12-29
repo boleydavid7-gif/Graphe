@@ -163,7 +163,7 @@ async function measureBrowser(browser, paragraphs) {
     page.on('pageerror', error => errors.push(error.message));
     await page.addInitScript(() => {
       const state = window.__writerEditorBenchmark = { calls: [], samples: [], pending: [], memory: null };
-      const measured = new Set(['writerengine_dispatch', 'writerengine_layout_snapshot',
+      const measured = new Set(['writerengine_dispatch', 'writerengine_layout_snapshot', 'writerengine_layout_update',
         'writerengine_selection_geometry', 'writerengine_export_document']);
       function wrap(result) {
         if (!result?.instance?.exports) return result;
@@ -191,7 +191,7 @@ async function measureBrowser(browser, paragraphs) {
     await ready(page);
     const startupMs = performance.now() - navigationAt;
     const coldCalls = await page.evaluate(() => window.__writerEditorBenchmark.calls);
-    assert.ok(coldCalls.some(call => call.name === 'writerengine_layout_snapshot'), 'WASM instrumentation must observe the actual app');
+    assert.ok(coldCalls.some(call => call.name === 'writerengine_layout_update'), 'WASM instrumentation must observe the actual app');
     const cdp = await context.newCDPSession(page);
     await cdp.send('Performance.enable');
     const emptyMemory = await memory(page, cdp);
@@ -244,12 +244,12 @@ async function measureBrowser(browser, paragraphs) {
       .reduce((sum, call) => sum + call.duration, 0));
     const result = { paragraphs, utf16Units: text.length, utf8Bytes: Buffer.byteLength(text),
       initialPages, finalPages: await root.locator('svg[data-layout-page]').count(), startupMs,
-      coldLayoutWasmMs: coldCalls.filter(call => call.name === 'writerengine_layout_snapshot').map(call => call.duration),
+      coldLayoutWasmMs: coldCalls.filter(call => call.name === 'writerengine_layout_update').map(call => call.duration),
       initialPasteRenderMs, trustedKeys: options.samples,
       geometry: summarize(samples.map(sample => sample.geometryMs)),
       nextAnimationFrame: summarize(samples.map(sample => sample.nextFrameMs)),
       wasmDispatch: summarize(nativeCalls('writerengine_dispatch')),
-      wasmLayout: summarize(nativeCalls('writerengine_layout_snapshot')),
+      wasmLayout: summarize(nativeCalls('writerengine_layout_update')),
       wasmSelection: summarize(nativeCalls('writerengine_selection_geometry')),
       emptyMemory, loadedMemory, svgUses: await root.locator('use').count(), pageErrors: errors, samples };
     assert.deepEqual(errors, []);

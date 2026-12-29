@@ -16,7 +16,7 @@ function view(): WriterView {
   return { sessionId: 'session', documentId: 'document', revision: '1', title: 'Clipboard test',
     paragraphs: [paragraph('first', 'Café e\u0301 👩🏽‍💻'), paragraph('second', 'العربية')], styles: [],
     selection: { anchor: { paragraphId: 'first', utf16: 0 }, focus: { paragraphId: 'second', utf16: 7 } },
-    format: { bold: false, italic: false, underline: false, fontFamily: 'Arimo', fontSizePt: 12,
+    format: { bold: false, italic: false, underline: false, fontFamily: 'Arimo', fontSizePt: 12, color: '#24211d',
       alignment: 'left',
       spacingBeforePt: 0, spacingAfterPt: 0, lineSpacingMultiple: 1.5,
       indentLeftIn: 0, indentRightIn: 0, firstLineIn: 0,

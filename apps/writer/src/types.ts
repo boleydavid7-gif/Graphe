@@ -124,6 +124,7 @@ export interface WriterView {
     readonly underline: boolean | null;
     readonly fontFamily: string | null;
     readonly fontSizePt: number | null;
+    readonly color: string | null;
     readonly alignment: Alignment | null;
     readonly spacingBeforePt: number | null;
     readonly spacingAfterPt: number | null;
@@ -181,7 +182,8 @@ export type WriterCommand =
   | { readonly type: 'move_image_cursor'; readonly direction: 'forward' | 'backward'; readonly expectedRevision?: string }
   | ({ readonly type: 'delete'; readonly direction: 'backward' | 'forward' } & EditOrigin)
   | ({ readonly type: 'format_character'; readonly bold?: boolean; readonly italic?: boolean;
-       readonly underline?: boolean; readonly fontFamily?: string; readonly fontSizePt?: number } & EditOrigin)
+       readonly underline?: boolean; readonly fontFamily?: string; readonly fontSizePt?: number;
+       /** `auto` or `#rrggbb`. */ readonly color?: string } & EditOrigin)
   | ({ readonly type: 'format_paragraph'; readonly alignment: Alignment } & EditOrigin)
   | { readonly type: 'set_page_setup'; readonly sectionId: string;
       readonly pageSize: NonNullable<WriterView['pageSetup']>['pageSize'];
@@ -260,19 +262,12 @@ export interface LayoutRect {
 }
 
 export interface LayoutTextRange {
-  readonly startUtf8: number;
-  readonly endUtf8: number;
   readonly startUtf16: number;
   readonly endUtf16: number;
-  readonly startGrapheme: number;
-  readonly endGrapheme: number;
 }
 
 export interface LayoutGlyph {
   readonly outlineId: number;
-  readonly x: number;
-  readonly y: number;
-  readonly fontSize: number;
   /** Rust-computed SVG transform; the browser must not reshape the glyph. */
   readonly transform: string;
   readonly color: string;
@@ -285,16 +280,6 @@ export interface LayoutGlyphOutline {
   readonly unitsPerEm: number;
   /** Trusted typed font outlines serialized by Rust, never raw embedded SVG. */
   readonly path: string;
-}
-
-export interface LayoutCaret {
-  readonly utf8: number;
-  readonly utf16: number;
-  readonly grapheme: number;
-  readonly x: number;
-  readonly y: number;
-  readonly height: number;
-  readonly affinity: 'leading' | 'trailing';
 }
 
 export interface LayoutDecoration {
@@ -316,7 +301,6 @@ export interface LayoutLine {
   readonly height: number;
   readonly baseline: number;
   readonly glyphs: readonly LayoutGlyph[];
-  readonly carets: readonly LayoutCaret[];
   readonly decorations: readonly LayoutDecoration[];
 }
 
@@ -358,6 +342,16 @@ export interface LayoutView {
   readonly revision: string;
   readonly documentId: string;
   readonly layout: DocumentLayout;
+}
+
+/** Rust's changes to a layout this page already holds, or a complete layout. */
+export interface LayoutUpdate {
+  readonly sessionId: string;
+  readonly revision: string;
+  readonly documentId: string;
+  readonly baseRevision: string | null;
+  readonly retainedOutlines: number;
+  readonly layout: Omit<DocumentLayout, 'pages'> & { readonly pages: readonly (LayoutPage | null)[] };
 }
 
 /** A visual request interpreted against the Rust layout, never DOM text metrics. */

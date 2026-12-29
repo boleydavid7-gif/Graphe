@@ -5,6 +5,7 @@ import type { EditorSurfaceHandle } from './EditorSurface';
 import { PagedEditor, type PageInfo } from './PagedEditor';
 import { PagePreview, type LayoutOrigin, type PreviewZoom } from './PagePreview';
 import { WriterIcon } from './WriterIcon';
+import { TextColorPicker } from './TextColorPicker';
 import { VisualPicker, type PreviewChoice } from './VisualPicker';
 import { FindBar } from './FindBar';
 import { StorageError, WriterStorage, type StoredDocument } from './storage';
@@ -1564,6 +1565,8 @@ export default function App() {
             aria-pressed={formatState?.[property] === null ? 'mixed' : !!formatState?.[property]}
             onMouseDown={(event) => event.preventDefault()}
             onClick={() => format({ type: 'format_character', [property]: !formatState?.[property] })}>{property === 'bold' ? 'B' : property === 'italic' ? 'I' : 'U'}</button>)}
+          <TextColorPicker color={formatState?.color} disabled={unavailable}
+            onChoose={(color) => format({ type: 'format_character', color })} />
         </fieldset>
         <fieldset disabled={unavailable} className="format-group list-controls advanced-formatting">
           <legend className="visually-hidden">Lists</legend>
@@ -1793,6 +1796,8 @@ export default function App() {
             onClick={() => format({ type: 'format_character', [property]: !formatState?.[property] })}>
             {property === 'bold' ? 'B' : property === 'italic' ? 'I' : 'U'}
           </button>)}
+          <TextColorPicker color={formatState?.color} disabled={unavailable}
+            onChoose={(color) => format({ type: 'format_character', color })} />
         </div>
       </section>
       <section className="writer-inspector-section" aria-label="Paragraph formatting">

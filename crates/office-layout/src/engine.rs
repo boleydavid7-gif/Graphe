@@ -1,9 +1,12 @@
-use std::collections::BTreeMap;
+use std::{
+    collections::{BTreeMap, HashMap},
+    sync::Arc,
+};
 
 use office_core::{
-    Alignment, Block, CharacterFormat, Document, GraphemeOffset, ImageAlignment, LineSpacing,
-    ListKind, PageMargins, PageSize, Paragraph, Table, TextColor, TextCoordinates, Twips,
-    Underline,
+    Alignment, Block, CharacterFormat, Document, GraphemeOffset, HalfPoints, ImageAlignment,
+    LineSpacing, ListKind, PageMargins, PageSize, Paragraph, Table, TextColor, TextCoordinates,
+    Twips, Underline,
 };
 use parley::{
     AlignmentOptions, FontContext, FontFamily, FontStyle, FontWeight, LayoutContext,
@@ -18,8 +21,9 @@ use skrifa::{
 
 use crate::{
     Caret, CaretAffinity, Decoration, DocumentLayout, GlyphOutline, ImageLayout, LayoutDiagnostic,
-    LayoutError, LayoutOptions, LineLayout, PageLayout, PositionedGlyph, Rect, TableCellLayout,
-    TextRange, UNITS_PER_POINT, overlay_character, resolve_paragraph_style,
+    LayoutError, LayoutOptions, LineLayout, PageLayout, PositionedGlyph, Rect,
+    ResolvedParagraphStyle, TableCellLayout, TextRange, UNITS_PER_POINT, overlay_character,
+    resolve_paragraph_style,
 };
 
 const MAX_TEXT_BYTES: usize = 200_000;
@@ -58,6 +62,35 @@ pub struct LayoutEngine {
     fonts: Vec<crate::font_catalog::PinnedFont>,
     font_context: FontContext,
     layout_context: LayoutContext<usize>,
+    shapes: HashMap<String, CachedShape>,
+    generation: u64,
+    session_outlines: OutlineCache,
+}
+
+/// Every input that can affect a paragraph's shaping, compared exactly.
+///
+/// Page height, margins and default paragraph spacing affect placement only and
+/// are applied after shaping, so they are deliberately not part of this key.
+#[derive(PartialEq)]
+struct ShapeKey {
+    paragraph: Paragraph,
+    resolved: ResolvedParagraphStyle,
+    area_width: i64,
+    marker: Option<String>,
+    font_family: String,
+    font_size: HalfPoints,
+    line_spacing: LineSpacing,
+}
+
+/// Paragraph-local lines, before placement, with the outlines they refer to.
+struct CachedShape {
+    key: ShapeKey,
+    generation: u64,
+    lines: Vec<LineLayout>,
+    /// Referenced outlines in first-use order, with the ordinals used in `lines`.
+    outlines: Vec<(u32, Arc<OutlineEntry>)>,
+    diagnostics: Vec<LayoutDiagnostic>,
+    glyphs: usize,
 }
 
 impl LayoutEngine {
@@ -98,14 +131,84 @@ impl LayoutEngine {
             fonts,
             font_context,
             layout_context: LayoutContext::new(),
+            shapes: HashMap::new(),
+            generation: 0,
+            session_outlines: OutlineCache::default(),
         })
     }
 
     /// Shapes and paginates an immutable model using fixed-point output geometry.
+    ///
+    /// Shaping of paragraphs unchanged since this engine's previous layout is
+    /// reused. The result is identical to one from a newly created engine.
     pub fn layout_document(
         &mut self,
         document: &Document,
         options: &LayoutOptions,
+    ) -> Result<DocumentLayout, LayoutError> {
+        self.layout_with(document, options, OutlineCache::default())
+            .map(|(layout, _)| layout)
+    }
+
+    /// Lays out successive revisions with outline ordinals that stay stable.
+    ///
+    /// Outlines found by earlier calls keep their ordinals and remain listed,
+    /// even when no longer used, so pages an edit did not affect compare equal.
+    /// Geometry is identical to [`Self::layout_document`]. Call
+    /// [`Self::clear_session`] when switching documents.
+    pub fn layout_session(
+        &mut self,
+        document: &Document,
+        options: &LayoutOptions,
+    ) -> Result<DocumentLayout, LayoutError> {
+        let mut outlines = self.session_outlines.clone();
+        // Retained but unused outlines must never exhaust a document's budget.
+        if outlines.entries.len() > MAX_OUTLINES / 2
+            || outlines.total_path_bytes > MAX_PATH_BYTES / 2
+        {
+            outlines = OutlineCache::default();
+        }
+        let (layout, outlines) = self.layout_with(document, options, outlines)?;
+        self.session_outlines = outlines;
+        Ok(layout)
+    }
+
+    /// Releases cached paragraph shaping and session outlines, keeping the fonts.
+    pub fn clear_session(&mut self) {
+        self.shapes = HashMap::new();
+        self.session_outlines = OutlineCache::default();
+    }
+
+    fn layout_with(
+        &mut self,
+        document: &Document,
+        options: &LayoutOptions,
+        mut cache: OutlineCache,
+    ) -> Result<(DocumentLayout, OutlineCache), LayoutError> {
+        self.generation += 1;
+        let result = self.paginate(document, options, &mut cache);
+        // Deleted paragraphs leave the cache with the first layout without them.
+        let generation = self.generation;
+        self.shapes
+            .retain(|_, shape| shape.generation == generation);
+        let mut layout = result?;
+        layout.outlines = cache
+            .entries
+            .iter()
+            .enumerate()
+            .map(|(id, entry)| GlyphOutline {
+                id: id as u32,
+                ..entry.outline.clone()
+            })
+            .collect();
+        Ok((layout, cache))
+    }
+
+    fn paginate(
+        &mut self,
+        document: &Document,
+        options: &LayoutOptions,
+        cache: &mut OutlineCache,
     ) -> Result<DocumentLayout, LayoutError> {
         preflight(document, options)?;
         let mut output = DocumentLayout {
@@ -116,7 +219,6 @@ impl LayoutEngine {
             outlines: Vec::new(),
             diagnostics: Vec::new(),
         };
-        let mut cache = OutlineCache::default();
         let mut glyph_count = 0;
         let mut line_count = 0;
         if document.sections().is_empty() {
@@ -243,7 +345,7 @@ impl LayoutEngine {
                             },
                             ShapeSink {
                                 output: &mut output,
-                                cache: &mut cache,
+                                cache: &mut *cache,
                                 glyph_count: &mut glyph_count,
                             },
                         )?;
@@ -296,7 +398,7 @@ impl LayoutEngine {
                         marker.as_deref(),
                         ShapeSink {
                             output: &mut output,
-                            cache: &mut cache,
+                            cache: &mut *cache,
                             glyph_count: &mut glyph_count,
                         },
                     )?,
@@ -354,7 +456,7 @@ impl LayoutEngine {
                             next_marker.as_deref(),
                             ShapeSink {
                                 output: &mut output,
-                                cache: &mut cache,
+                                cache: &mut *cache,
                                 glyph_count: &mut glyph_count,
                             },
                         )?;
@@ -628,10 +730,116 @@ impl LayoutEngine {
         Ok(())
     }
 
+    /// Returns paragraph-local lines, reusing the previous layout's when no
+    /// input changed. Budgets and diagnostics are charged either way.
     fn shape_paragraph(
         &mut self,
         document: &Document,
         paragraph: &Paragraph,
+        options: &LayoutOptions,
+        area_width: i64,
+        marker: Option<&str>,
+        sink: ShapeSink<'_>,
+    ) -> Result<Vec<LineLayout>, LayoutError> {
+        let ShapeSink {
+            output,
+            cache,
+            glyph_count,
+        } = sink;
+        let key = ShapeKey {
+            paragraph: paragraph.clone(),
+            resolved: resolve_paragraph_style(document, paragraph),
+            area_width,
+            marker: marker.map(str::to_owned),
+            font_family: options.font_family.clone(),
+            font_size: options.font_size,
+            line_spacing: options.line_spacing,
+        };
+        if let Some(shape) = self
+            .shapes
+            .get_mut(paragraph.id().as_str())
+            .filter(|shape| shape.key == key)
+        {
+            shape.generation = self.generation;
+            if *glyph_count + shape.glyphs > MAX_GLYPHS {
+                budget("glyphs", MAX_GLYPHS, MAX_GLYPHS + 1)?;
+            }
+            *glyph_count += shape.glyphs;
+            let mut ordinals = HashMap::with_capacity(shape.outlines.len());
+            let mut moved = false;
+            for (local, entry) in &shape.outlines {
+                let id = cache.intern(entry)?;
+                moved |= id != *local;
+                ordinals.insert(*local, id);
+            }
+            for entry in &shape.diagnostics {
+                diagnostic_entry(
+                    output,
+                    &entry.kind,
+                    entry.paragraph_id.as_deref(),
+                    entry.message.clone(),
+                );
+            }
+            let mut lines = shape.lines.clone();
+            if moved {
+                for glyph in lines.iter_mut().flat_map(|line| &mut line.glyphs) {
+                    glyph.outline_id = ordinals[&glyph.outline_id];
+                }
+            }
+            return Ok(lines);
+        }
+        let before = *glyph_count;
+        cache.trace.clear();
+        // Shape against an empty report so all of this paragraph's own notices
+        // are retained, then add them to the document's bounded report.
+        let reported = std::mem::take(&mut output.diagnostics);
+        let shaped = self.shape_paragraph_uncached(
+            paragraph,
+            &key.resolved,
+            options,
+            area_width,
+            marker,
+            ShapeSink {
+                output,
+                cache: &mut *cache,
+                glyph_count,
+            },
+        );
+        let diagnostics = std::mem::replace(&mut output.diagnostics, reported);
+        for entry in &diagnostics {
+            diagnostic_entry(
+                output,
+                &entry.kind,
+                entry.paragraph_id.as_deref(),
+                entry.message.clone(),
+            );
+        }
+        let lines = shaped?;
+        let mut seen = std::collections::HashSet::new();
+        let outlines = cache
+            .trace
+            .iter()
+            .filter(|id| seen.insert(**id))
+            .map(|id| (*id, cache.entries[*id as usize].clone()))
+            .collect();
+        self.shapes.insert(
+            paragraph.id().as_str().to_owned(),
+            CachedShape {
+                key,
+                generation: self.generation,
+                lines: lines.clone(),
+                outlines,
+                diagnostics,
+                glyphs: *glyph_count - before,
+            },
+        );
+        Ok(lines)
+    }
+
+    fn shape_paragraph_uncached(
+        &mut self,
+        paragraph: &Paragraph,
+        resolved: &ResolvedParagraphStyle,
         options: &LayoutOptions,
         area_width: i64,
         marker: Option<&str>,
@@ -660,7 +868,6 @@ impl LayoutEngine {
                 paragraph_id: Some(paragraph.id().as_str().into()),
             });
         }
-        let resolved = resolve_paragraph_style(document, paragraph);
         let indent = resolved.paragraph.indentation.clone().unwrap_or_default();
         // Marker space is part of Rust geometry and never enters document text.
         let list_indent = if marker.is_some() { quantize(38.)? } else { 0 };
@@ -676,7 +883,7 @@ impl LayoutEngine {
         let mut formats = Vec::new();
         let mut ranges = Vec::new();
         let mut offset = 0;
-        let mut base = resolved.character;
+        let mut base = resolved.character.clone();
         if base.font_family.is_none() {
             base.font_family = Some(options.font_family.clone());
         }
@@ -968,8 +1175,8 @@ impl LayoutEngine {
                         .map(|coordinate| coordinate.to_bits())
                         .collect();
                     let outline_id =
-                        cache.outline(output, pinned, font_data.index, glyph.id, &normalized)?;
-                    let units = output.outlines[outline_id as usize].units_per_em;
+                        cache.outline(pinned, font_data.index, glyph.id, &normalized)?;
+                    let units = cache.entries[outline_id as usize].outline.units_per_em;
                     let x = quantize(glyph.x)?;
                     let y = quantize(glyph.y)? + baseline_delta;
                     let size = quantize(run.font_size())?;
@@ -1097,9 +1304,8 @@ impl LayoutEngine {
                         "The pinned font has no glyph for the list marker.".into(),
                     );
                 }
-                let outline_id =
-                    cache.outline(output, pinned, font_data.index, glyph.id, &normalized)?;
-                let units = output.outlines[outline_id as usize].units_per_em;
+                let outline_id = cache.outline(pinned, font_data.index, glyph.id, &normalized)?;
+                let units = cache.entries[outline_id as usize].outline.units_per_em;
                 let x = start_x + quantize(glyph.x)?;
                 let y = line.baseline - marker_baseline + quantize(glyph.y)?;
                 let size = quantize(run.font_size())?;
@@ -1553,15 +1759,37 @@ impl BoundaryTable {
     }
 }
 
-#[derive(Default)]
+struct OutlineEntry {
+    key: String,
+    outline: GlyphOutline,
+}
+
+/// Outlines of one layout in ordinal order, shared with cached paragraphs.
+#[derive(Default, Clone)]
 struct OutlineCache {
     indices: BTreeMap<String, u32>,
+    entries: Vec<Arc<OutlineEntry>>,
     total_path_bytes: usize,
+    /// Every ordinal requested while the current paragraph is shaped.
+    trace: Vec<u32>,
 }
 impl OutlineCache {
+    /// Adds a known outline within the same budgets as a newly drawn one.
+    fn intern(&mut self, entry: &Arc<OutlineEntry>) -> Result<u32, LayoutError> {
+        if let Some(index) = self.indices.get(&entry.key) {
+            return Ok(*index);
+        }
+        budget("outlines", MAX_OUTLINES, self.entries.len() + 1)?;
+        self.total_path_bytes += entry.outline.path.len();
+        budget("outline_path_bytes", MAX_PATH_BYTES, self.total_path_bytes)?;
+        let id = self.entries.len() as u32;
+        self.indices.insert(entry.key.clone(), id);
+        self.entries.push(entry.clone());
+        Ok(id)
+    }
+
     fn outline(
         &mut self,
-        output: &mut DocumentLayout,
         pinned: &crate::font_catalog::PinnedFont,
         face: u32,
         glyph: u32,
@@ -1569,9 +1797,10 @@ impl OutlineCache {
     ) -> Result<u32, LayoutError> {
         let key = format!("{}:{face}:{glyph}:{coordinates:?}", pinned.id);
         if let Some(index) = self.indices.get(&key) {
+            self.trace.push(*index);
             return Ok(*index);
         }
-        budget("outlines", MAX_OUTLINES, output.outlines.len() + 1)?;
+        budget("outlines", MAX_OUTLINES, self.entries.len() + 1)?;
         let font = FontRef::from_index(pinned.blob.as_ref(), face)
             .map_err(|error| font_error(pinned.id, error))?;
         let location: Vec<_> = coordinates
@@ -1586,17 +1815,17 @@ impl OutlineCache {
                 .draw(DrawSettings::unhinted(Size::unscaled(), location), &mut pen)
                 .map_err(|error| font_error(pinned.id, error))?;
         }
-        self.total_path_bytes += pen.0.len();
-        budget("outline_path_bytes", MAX_PATH_BYTES, self.total_path_bytes)?;
-        let id = output.outlines.len() as u32;
-        output.outlines.push(GlyphOutline {
-            id,
-            font_id: pinned.id.into(),
-            glyph_id: glyph,
-            units_per_em: units,
-            path: pen.0,
-        });
-        self.indices.insert(key, id);
+        let id = self.intern(&Arc::new(OutlineEntry {
+            key,
+            outline: GlyphOutline {
+                id: 0,
+                font_id: pinned.id.into(),
+                glyph_id: glyph,
+                units_per_em: units,
+                path: pen.0,
+            },
+        }))?;
+        self.trace.push(id);
         Ok(id)
     }
 }

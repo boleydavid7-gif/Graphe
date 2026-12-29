@@ -521,7 +521,9 @@ test('glyph render reuse still refreshes paths, sizes, underlines, alignment and
   await page.getByRole('button', { name: 'Bold', exact: true }).click();
   await expect.poll(async () => (await glyph()).path).not.toBe(regular.path);
   const bold = await glyph();
-  expect(bold.outline).toBe(regular.outline);
+  // An outline's number keeps its meaning while a document is open, so the page
+  // can never show an earlier drawing under a reused number.
+  expect(bold.outline).not.toBe(regular.outline);
   await page.keyboard.press('Control+z');
   await expect.poll(async () => (await glyph()).path).toBe(regular.path);
   await page.getByRole('combobox', { name: 'Font family', exact: true }).selectOption('Tinos');

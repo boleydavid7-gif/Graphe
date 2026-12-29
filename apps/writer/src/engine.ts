@@ -6,9 +6,10 @@ import { FontLoadError, loadFontCatalog, type FontCatalogManifest, type FontLoad
   type FontLoadResult } from './font-loader';
 import type {
   CompatibilityReport, DocumentFormat, EngineFailure, EngineResponse, ExportAssessment, FindSnapshot, LayoutAction,
-  LayoutActionView, LayoutOptions, LayoutSelectionView, LayoutView,
+  LayoutActionView, LayoutOptions, LayoutSelectionView, LayoutUpdate, LayoutView,
   WriterCommand, WriterView,
 } from './types';
+import { applyLayoutUpdate } from './layoutUpdate';
 
 let initialization: Promise<unknown> | undefined;
 let fontInitialization: Promise<FontLoadResult> | undefined;
@@ -149,18 +150,21 @@ export class EngineClient {
   /** Read-only Rust typography/page geometry for this exact document revision. */
   layout(options: LayoutOptions = {}): LayoutView {
     try {
-      const result = JSON.parse(this.handle.layout_snapshot(
-        JSON.stringify(options), this.current.revision,
-      )) as LayoutView;
-      if (result.sessionId !== this.current.sessionId
-          || result.revision !== this.current.revision
-          || result.documentId !== this.current.documentId
-          || result.layout.documentId !== this.current.documentId) {
+      const optionsJson = JSON.stringify(options);
+      const held = this.layoutHeld?.options === optionsJson
+        && this.layoutHeld.view.sessionId === this.current.sessionId ? this.layoutHeld.view : undefined;
+      const update = JSON.parse(this.handle.layout_update(
+        optionsJson, this.current.revision, held?.revision,
+      )) as LayoutUpdate;
+      if (update.layout.documentId !== this.current.documentId) {
         throw new EngineError({
           code: 'stale_layout',
           message: 'The computed layout no longer identifies the active document.',
         });
       }
+      this.assertOrigin(update);
+      const result = applyLayoutUpdate(held, update);
+      this.layoutHeld = { options: optionsJson, view: result };
       return result;
     } catch (error) { throw failure(error); }
   }
@@ -321,6 +325,9 @@ export class EngineClient {
     this.current = response.view;
     return this.current;
   }
+
+  /** The layout Rust's next update is relative to; replaced, never edited. */
+  private layoutHeld: { readonly options: string; readonly view: LayoutView } | undefined;
 
   private assertOrigin(result: { readonly sessionId: string; readonly documentId: string; readonly revision: string }): void {
     if (result.sessionId !== this.current.sessionId || result.documentId !== this.current.documentId

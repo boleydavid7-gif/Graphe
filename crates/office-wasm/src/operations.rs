@@ -616,7 +616,9 @@ impl BrowserEngine {
             font_size: format
                 .font_size
                 .map_or(PropertyChange::Keep, PropertyChange::Set),
-            color: PropertyChange::Keep,
+            color: format
+                .color
+                .map_or(PropertyChange::Keep, PropertyChange::Set),
             hyperlink: PropertyChange::Keep,
         };
         let mut transaction = self.session.begin_transaction();
@@ -1342,6 +1344,7 @@ impl BrowserEngine {
             underline: common(chosen.iter().map(|f| f.underline != "none")),
             font_family: common(chosen.iter().map(|f| f.font_family.clone())),
             font_size_pt: common(chosen.iter().map(|f| f.font_size_pt)),
+            color: common(chosen.iter().map(|f| f.color.clone())),
             alignment: common(alignments.into_iter()).or(if paragraphs.is_empty() {
                 Some(Alignment::Left)
             } else {

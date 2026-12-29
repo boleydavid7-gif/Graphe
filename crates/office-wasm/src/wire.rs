@@ -119,6 +119,7 @@ pub(crate) enum Command {
         underline: Option<bool>,
         font_family: Option<String>,
         font_size_pt: Option<f64>,
+        color: Option<String>,
         selection: Option<BrowserSelection>,
         expected_revision: Option<String>,
     },
@@ -484,6 +485,8 @@ pub(crate) struct FormatSummary {
     pub underline: Option<bool>,
     pub font_family: Option<String>,
     pub font_size_pt: Option<f64>,
+    /// Common effective text color, or null when the selection mixes colors.
+    pub color: Option<String>,
     pub alignment: Option<Alignment>,
     pub spacing_before_pt: Option<f64>,
     pub spacing_after_pt: Option<f64>,

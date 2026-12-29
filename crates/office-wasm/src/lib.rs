@@ -18,8 +18,8 @@ mod wire;
 
 use office_core::{
     Block, CharacterFormat, Document, DocumentSession, Id, OriginalSource, Paragraph, Section,
-    TextCoordinates, Transaction, WriterFile, deserialize_writer_file, serialize_document,
-    serialize_writer_file,
+    TextColor, TextCoordinates, Transaction, WriterFile, deserialize_writer_file,
+    serialize_document, serialize_writer_file,
 };
 use office_docx::{CompatibilityReport, DocxImportOutcome};
 use serde::Serialize;
@@ -411,10 +411,13 @@ impl BrowserEngine {
                 underline,
                 font_family,
                 font_size_pt,
+                color,
                 selection,
                 ..
             } => {
-                let format = character_patch(bold, italic, underline, font_family, font_size_pt)?;
+                let mut format =
+                    character_patch(bold, italic, underline, font_family, font_size_pt)?;
+                format.color = color.as_deref().map(text_color).transpose()?;
                 self.format_character(format, selection)
             }
             Command::FormatParagraph {
@@ -544,7 +547,7 @@ impl BrowserEngine {
         self.typing = None;
         self.undo_cursor.clear();
         self.redo_cursor.clear();
-        self.layout_state.invalidate();
+        self.layout_state.reset();
         Ok(())
     }
 
@@ -933,6 +936,25 @@ fn limit_error() -> EngineError {
     )
 }
 
+/// Reads `auto` or an exact `#rrggbb` value; nothing else is guessed at.
+fn text_color(value: &str) -> Result<TextColor, EngineError> {
+    if value == "auto" {
+        return Ok(TextColor::Auto {});
+    }
+    let channels = value
+        .strip_prefix('#')
+        .filter(|hex| hex.len() == 6 && hex.bytes().all(|byte| byte.is_ascii_hexdigit()))
+        .and_then(|hex| u32::from_str_radix(hex, 16).ok())
+        .ok_or_else(|| {
+            EngineError::new(
+                "invalid_format",
+                "Text color must be automatic or a six-digit hexadecimal color.",
+            )
+        })?;
+    let [_, red, green, blue] = channels.to_be_bytes();
+    Ok(TextColor::Rgb { red, green, blue })
+}
+
 fn character_patch(
     bold: Option<bool>,
     italic: Option<bool>,
@@ -1036,6 +1058,21 @@ mod wasm {
         ) -> Result<String, JsValue> {
             self.inner
                 .layout_snapshot(options, expected_revision.as_deref())
+                .map_err(js_error)
+        }
+        /// Returns the layout as changes to the one named by `base_revision`.
+        pub fn layout_update(
+            &mut self,
+            options: &str,
+            expected_revision: Option<String>,
+            base_revision: Option<String>,
+        ) -> Result<String, JsValue> {
+            self.inner
+                .layout_update(
+                    options,
+                    expected_revision.as_deref(),
+                    base_revision.as_deref(),
+                )
                 .map_err(js_error)
         }
         /// Returns revision-bound native caret and selection rectangles.

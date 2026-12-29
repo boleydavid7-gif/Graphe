@@ -174,3 +174,137 @@ fn layout_limits_do_not_redefine_valid_native_identifiers() {
     assert_eq!(engine.snapshot(), before);
     assert_eq!(engine.export_document().unwrap(), native);
 }
+
+/// Applies an update as the browser does, proving it equals a full layout.
+fn merged(engine: &mut BrowserEngine, held: Option<&Value>) -> (Value, usize) {
+    let revision = view(engine)["revision"].as_str().unwrap().to_owned();
+    let base = held.map(|held| held["revision"].as_str().unwrap().to_owned());
+    let mut update: Value = serde_json::from_str(
+        &engine
+            .layout_update("{}", Some(&revision), base.as_deref())
+            .unwrap(),
+    )
+    .unwrap();
+    let retained = update["retainedOutlines"].as_u64().unwrap() as usize;
+    let mut sent = 0;
+    for (index, page) in update["layout"]["pages"]
+        .as_array_mut()
+        .unwrap()
+        .iter_mut()
+        .enumerate()
+    {
+        if page.is_null() {
+            *page = held.unwrap()["layout"]["pages"][index].clone();
+        } else {
+            sent += 1;
+        }
+    }
+    if retained > 0 {
+        let mut outlines =
+            held.unwrap()["layout"]["outlines"].as_array().unwrap()[..retained].to_vec();
+        outlines.append(update["layout"]["outlines"].as_array_mut().unwrap());
+        update["layout"]["outlines"] = outlines.into();
+    }
+    let object = update.as_object_mut().unwrap();
+    object.remove("retainedOutlines");
+    object.remove("baseRevision");
+    let mut full = layout(engine, "{}");
+    let fields = |value: &mut Value, unused: &[&str]| {
+        for name in unused {
+            assert!(value.as_object_mut().unwrap().remove(*name).is_some());
+        }
+    };
+    for page in full["layout"]["pages"].as_array_mut().unwrap() {
+        for line in page["lines"].as_array_mut().unwrap() {
+            fields(line, &["carets"]);
+            fields(
+                &mut line["textRange"],
+                &["startUtf8", "endUtf8", "startGrapheme", "endGrapheme"],
+            );
+            for glyph in line["glyphs"].as_array_mut().unwrap() {
+                fields(glyph, &["x", "y", "fontSize"]);
+            }
+        }
+    }
+    assert_eq!(update, full);
+    (update, sent)
+}
+
+#[test]
+fn layout_updates_send_only_changed_pages_and_rebuild_the_full_layout() {
+    let mut engine = BrowserEngine::new("layout-update").unwrap();
+    let text = vec!["A paragraph of ordinary words, long enough to wrap onto a second line of the page before it finally ends."; 150].join("\n");
+    let opened = dispatch(&mut engine, json!({"type":"replace_text","text":text}));
+    let (first, sent) = merged(&mut engine, None);
+    assert!(sent > 5);
+    assert_eq!(sent, first["layout"]["pages"].as_array().unwrap().len());
+
+    // One new character on page one, including an outline not seen before, at
+    // the end of a short last line so that no later line moves.
+    let id = opened["paragraphs"][0]["id"].as_str().unwrap();
+    let end = text.lines().next().unwrap().len();
+    let at = json!({"paragraphId":id,"utf16":end});
+    dispatch(
+        &mut engine,
+        json!({"type":"replace_text","text":"Q","selection":{"anchor":at,"focus":at}}),
+    );
+    let (second, sent) = merged(&mut engine, Some(&first));
+    assert_eq!(sent, 1);
+    assert_eq!(merged(&mut engine, Some(&second)).1, 0);
+
+    dispatch(&mut engine, json!({"type":"undo"}));
+    let (_, sent) = merged(&mut engine, Some(&second));
+    assert_eq!(sent, 1);
+    // A base that was already superseded yields a complete layout, not a guess.
+    let (complete, sent) = merged(&mut engine, Some(&first));
+    assert_eq!(sent, complete["layout"]["pages"].as_array().unwrap().len());
+}
+
+#[test]
+fn text_color_applies_undoes_persists_and_rejects_invalid_values() {
+    let mut engine = BrowserEngine::new("text-color").unwrap();
+    let opened = dispatch(
+        &mut engine,
+        json!({"type":"replace_text","text":"Red word"}),
+    );
+    let id = opened["paragraphs"][0]["id"].as_str().unwrap().to_owned();
+    let selection =
+        json!({"anchor":{"paragraphId":id,"utf16":0},"focus":{"paragraphId":id,"utf16":3}});
+    let colored = dispatch(
+        &mut engine,
+        json!({"type":"format_character","color":"#C00000","selection":selection}),
+    );
+    assert_eq!(
+        colored["paragraphs"][0]["runs"][0]["format"]["color"],
+        "#c00000"
+    );
+    assert_eq!(colored["format"]["color"], "#c00000");
+    let all = json!({"anchor":{"paragraphId":id,"utf16":0},"focus":{"paragraphId":id,"utf16":8}});
+    let mixed = dispatch(&mut engine, json!({"type":"set_selection","selection":all}));
+    assert_eq!(mixed["format"]["color"], Value::Null);
+    let drawn = layout(&mut engine, "{}");
+    let glyphs = &drawn["layout"]["pages"][0]["lines"][0]["glyphs"];
+    assert_eq!(glyphs[0]["color"], "#c00000");
+    assert_eq!(glyphs[4]["color"], "#24211d");
+
+    let saved = engine.export_document().unwrap();
+    for color in ["red", "#12345", "#12345g", "#1234567", ""] {
+        let response: Value = serde_json::from_str(
+            &engine.dispatch(&json!({"type":"format_character","color":color}).to_string()),
+        )
+        .unwrap();
+        assert_eq!(response["ok"], false, "{color}");
+    }
+    assert_eq!(engine.export_document().unwrap(), saved);
+
+    let automatic = dispatch(
+        &mut engine,
+        json!({"type":"format_character","color":"auto","selection":all}),
+    );
+    assert_eq!(automatic["format"]["color"], "#24211d");
+    let undone = dispatch(&mut engine, json!({"type":"undo"}));
+    assert_eq!(
+        undone["paragraphs"][0]["runs"][0]["format"]["color"],
+        "#c00000"
+    );
+}

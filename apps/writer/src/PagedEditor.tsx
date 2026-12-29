@@ -59,6 +59,8 @@ interface Drag {
 
 const HOLD_DELAY_MS = 550;
 const TOUCH_SLOP = 12;
+/** Shorter documents draw every page; longer ones only pages near the viewport. */
+const DRAW_ALL_PAGES = 8;
 
 interface RevealRequest {
   readonly origin: LayoutOrigin;
@@ -199,6 +201,25 @@ export const PagedEditor = forwardRef<EditorSurfaceHandle, PagedEditorProps>(fun
   const [compositionPosition, setCompositionPosition] = useState({ left: 0, top: 0 });
   const [display, setDisplay] = useState<Display>({ status: 'loading' });
   const current = useRef(display);
+  const [nearPages, setNearPages] = useState<ReadonlySet<number>>(() => new Set([1, 2, 3]));
+  const pageCount = display.snapshot?.layout.pages.length ?? 0;
+  const drawAll = pageCount <= DRAW_ALL_PAGES || typeof IntersectionObserver === 'undefined';
+
+  useEffect(() => {
+    if (drawAll || fallback) return;
+    // Every page keeps its Rust-sized box, so scrolling, hit testing and page
+    // positions do not depend on which pages currently hold their glyphs.
+    const observer = new IntersectionObserver((entries) => setNearPages((previous) => {
+      const next = new Set(previous);
+      for (const entry of entries) {
+        const number = Number((entry.target as SVGSVGElement).dataset.layoutPage);
+        if (entry.isIntersecting) next.add(number); else next.delete(number);
+      }
+      return next.size === previous.size && [...next].every((number) => previous.has(number)) ? previous : next;
+    }), { root: root.current?.closest('.workspace') ?? null, rootMargin: '150% 0px' });
+    for (const surface of pages.current.values()) observer.observe(surface);
+    return () => observer.disconnect();
+  }, [drawAll, fallback, pageCount]);
 
   const cancelGesture = useCallback(() => {
     clearTimeout(holdTimer.current);
@@ -976,7 +997,9 @@ export const PagedEditor = forwardRef<EditorSurfaceHandle, PagedEditorProps>(fun
           <GlyphDefinitions outlines={layout.outlines} namespace={namespace} />
           <div className="paged-editor-pages" style={{ width: widest / layout.unitsPerPoint * (96 / 72) * scale,
             maxWidth: props.zoom === 'fit' ? '100%' : 'none', marginInline: 'auto' }}>
-            {layout.pages.map((page) => <figure key={page.number} className="paged-editor-page" data-editor-page={page.number}
+            {layout.pages.map((page) => {
+              const drawn = drawAll || nearPages.has(page.number);
+              return <figure key={page.number} className="paged-editor-page" data-editor-page={page.number}
               style={{ width: `${page.width / widest * 100}%` }}>
               <div className="paged-editor-paper" style={{ aspectRatio: `${page.width} / ${page.height}` }}>
                 <svg ref={(element) => { if (element) pages.current.set(page.number, element); else pages.current.delete(page.number); }}
@@ -996,8 +1019,8 @@ export const PagedEditor = forwardRef<EditorSurfaceHandle, PagedEditorProps>(fun
                   // Keep native magnification available alongside document
                   // scrolling; pan-y alone disables the browser's pinch zoom.
                   style={{ touchAction: 'pan-x pan-y pinch-zoom', userSelect: 'none', cursor: 'text' }}>
-                  <TableGrid page={page} />
-                  <ImageLayer page={page} images={props.view.images ?? []} urls={props.imageUrls ?? EMPTY_IMAGE_URLS}
+                  {drawn && <><TableGrid page={page} />
+                  <ImageLayer page={page} revision={snapshot?.revision} images={props.view.images ?? []} urls={props.imageUrls ?? EMPTY_IMAGE_URLS}
                     selectedId={props.view.selectedImageId} unitsPerPoint={layout.unitsPerPoint}
                     disabled={props.disabled}
                     onResize={(id, widthPt, heightPt, lockAspect) => commitImageEdit(id,
@@ -1008,10 +1031,10 @@ export const PagedEditor = forwardRef<EditorSurfaceHandle, PagedEditorProps>(fun
                       setTouchSelection(null);
                       const next = props.onCommand({ type: 'select_image', imageId: id, expectedRevision: snapshot.revision });
                       if (next) { input.current?.syncView(next); root.current?.focus({ preventScroll: true }); if (props.view.selectedImageId !== id) refresh(origin(next)); }
-                    }} />
+                    }} /></>}
                   {!props.view.selectedImageId && selection?.rectangles.filter((rectangle) => rectangle.pageNumber === page.number).map((rectangle, index) =>
                     <rect key={`selection-${index}`} className="paged-editor-selection" {...rectangle.rect} data-editor-selection="true" />)}
-                  <GlyphLines lines={page.lines} namespace={namespace} />
+                  {drawn && <GlyphLines lines={page.lines} namespace={namespace} />}
                   {!props.view.selectedImageId && selection?.focus.pageNumber === page.number && focused && collapsed(props.view) && !composing
                     && <rect className="paged-editor-caret" {...selection.focus.rect} data-editor-caret="true"
                       data-editor-paragraph-id={selection.focus.position.paragraphId}
@@ -1025,7 +1048,7 @@ export const PagedEditor = forwardRef<EditorSurfaceHandle, PagedEditorProps>(fun
                       height: `${selection.focus.rect.height / page.height * 100}%`,
                       display: 'flex', alignItems: 'center', marginLeft: 6 }}>Start writing…</span>}
               </div><figcaption>Page {page.number}</figcaption>
-            </figure>)}
+            </figure>; })}
           </div>
         </>}
       </>}

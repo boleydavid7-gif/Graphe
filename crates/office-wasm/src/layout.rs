@@ -1,11 +1,15 @@
 //! Revision-bound layout transport and a single cache outside document history.
 
-use std::io::{self, Write};
+use std::{
+    io::{self, Write},
+    rc::Rc,
+};
 
 use office_core::{Document, GraphemeOffset, Id, TextCoordinates, Utf8Offset};
 use office_layout::{
-    CaretAffinity, CaretGeometry, DocumentLayout, LayoutEngine, LayoutOptions, LayoutPosition,
-    NavigationDirection, SelectionGeometry,
+    CaretAffinity, CaretGeometry, Decoration, DocumentLayout, GlyphOutline, ImageLayout,
+    LayoutDiagnostic, LayoutEngine, LayoutOptions, LayoutPosition, NavigationDirection, PageLayout,
+    Rect, SelectionGeometry, TableCellLayout,
 };
 use serde::{Deserialize, Serialize};
 use unicode_segmentation::UnicodeSegmentation;
@@ -22,14 +26,22 @@ const MAX_LAYOUT_RESPONSE_BYTES: usize = 32 * 1024 * 1024;
 pub(crate) struct LayoutState {
     engine: Option<LayoutEngine>,
     cached: Option<CachedLayout>,
+    delivered: Option<DeliveredLayout>,
     visual: Option<VisualSelection>,
 }
 
 struct CachedLayout {
     revision: String,
     options: String,
-    json: String,
-    layout: DocumentLayout,
+    json: Option<String>,
+    layout: Rc<DocumentLayout>,
+}
+
+/// The layout the browser holds from its last update, used only to compare.
+struct DeliveredLayout {
+    revision: String,
+    options: String,
+    layout: Rc<DocumentLayout>,
 }
 
 struct VisualSelection {
@@ -97,11 +109,21 @@ impl LayoutState {
         self.visual = None;
     }
 
+    /// Drops geometry that an edit, undo or redo made stale. Unchanged
+    /// paragraphs and the browser's last update stay available for reuse.
     pub(crate) fn invalidate(&mut self) {
-        // Keep the immutable font catalog and shaping context, but release the
-        // old document's potentially large geometry after a session replacement.
         self.cached = None;
         self.visual = None;
+    }
+
+    /// Releases everything belonging to a replaced document, keeping the
+    /// immutable font catalog and shaping context.
+    pub(crate) fn reset(&mut self) {
+        self.invalidate();
+        self.delivered = None;
+        if let Some(engine) = &mut self.engine {
+            engine.clear_session();
+        }
     }
 }
 
@@ -112,6 +134,136 @@ struct LayoutView<'a> {
     revision: &'a str,
     document_id: &'a str,
     layout: &'a DocumentLayout,
+}
+
+/// Changes since a layout the browser already holds, or a complete layout.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct LayoutUpdate<'a> {
+    session_id: &'a str,
+    revision: &'a str,
+    document_id: &'a str,
+    /// The layout these changes apply to; absent for a complete layout.
+    base_revision: Option<&'a str>,
+    /// How many leading outlines are kept from the base layout.
+    retained_outlines: usize,
+    layout: LayoutChanges<'a>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct LayoutChanges<'a> {
+    document_id: &'a str,
+    font_catalog_id: &'a str,
+    units_per_point: i64,
+    /// One entry per page; null keeps the base layout's page at that index.
+    pages: Vec<Option<PageView<'a>>>,
+    outlines: &'a [GlyphOutline],
+    diagnostics: &'a [LayoutDiagnostic],
+}
+
+/// The part of a page a renderer draws. Carets, raw glyph positions and the
+/// other text coordinate systems stay in Rust, which answers every hit test
+/// and navigation request from them; they are over half of a full page's JSON.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct PageView<'a> {
+    number: u32,
+    section_id: &'a str,
+    width: i64,
+    height: i64,
+    content_rect: Rect,
+    lines: Vec<LineView<'a>>,
+    #[serde(skip_serializing_if = "<[_]>::is_empty")]
+    table_cells: &'a [TableCellLayout],
+    #[serde(skip_serializing_if = "<[_]>::is_empty")]
+    images: &'a [ImageLayout],
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct LineView<'a> {
+    paragraph_id: &'a str,
+    line_index: u32,
+    text: &'a str,
+    text_range: Utf16Range,
+    x: i64,
+    y: i64,
+    width: i64,
+    height: i64,
+    baseline: i64,
+    glyphs: Vec<GlyphView<'a>>,
+    decorations: &'a [Decoration],
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct Utf16Range {
+    start_utf16: usize,
+    end_utf16: usize,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct GlyphView<'a> {
+    outline_id: u32,
+    transform: &'a str,
+    color: &'a str,
+}
+
+fn page_view(page: &PageLayout) -> PageView<'_> {
+    PageView {
+        number: page.number,
+        section_id: &page.section_id,
+        width: page.width,
+        height: page.height,
+        content_rect: page.content_rect,
+        lines: page
+            .lines
+            .iter()
+            .map(|line| LineView {
+                paragraph_id: &line.paragraph_id,
+                line_index: line.line_index,
+                text: &line.text,
+                text_range: Utf16Range {
+                    start_utf16: line.text_range.start_utf16,
+                    end_utf16: line.text_range.end_utf16,
+                },
+                x: line.x,
+                y: line.y,
+                width: line.width,
+                height: line.height,
+                baseline: line.baseline,
+                glyphs: line
+                    .glyphs
+                    .iter()
+                    .map(|glyph| GlyphView {
+                        outline_id: glyph.outline_id,
+                        transform: &glyph.transform,
+                        color: &glyph.color,
+                    })
+                    .collect(),
+                decorations: &line.decorations,
+            })
+            .collect(),
+        table_cells: &page.table_cells,
+        images: &page.images,
+    }
+}
+
+fn bounded_json(value: &impl Serialize) -> Result<String, EngineError> {
+    let mut output = LayoutOutput::default();
+    serde_json::to_writer(&mut output, value).map_err(|error| {
+        if output.exceeded {
+            EngineError::new(
+                "layout_too_large",
+                "The computed layout exceeds the 32 MiB response limit.",
+            )
+        } else {
+            EngineError::new("layout_failed", error.to_string())
+        }
+    })?;
+    Ok(String::from_utf8(output.bytes).expect("the JSON serializer produces valid UTF-8"))
 }
 
 impl BrowserEngine {
@@ -131,13 +283,78 @@ impl BrowserEngine {
         expected_revision: Option<&str>,
     ) -> Result<String, EngineError> {
         self.ensure_layout(options_json, expected_revision)?;
-        Ok(self
+        let document_id = self.session.document().id().as_str();
+        let cached = self
+            .layout_state
+            .cached
+            .as_mut()
+            .expect("layout prepared above");
+        if cached.json.is_none() {
+            cached.json = Some(bounded_json(&LayoutView {
+                session_id: &self.session_id,
+                revision: &cached.revision,
+                document_id,
+                layout: &cached.layout,
+            })?);
+        }
+        Ok(cached.json.clone().expect("serialized above"))
+    }
+
+    /// Returns the current layout as changes to the one the browser holds.
+    ///
+    /// `base_revision` names the layout the caller kept from this method's last
+    /// result. Pages equal to the base are null and only added outlines are
+    /// listed. Pages carry what a renderer draws, a subset of
+    /// [`Self::layout_snapshot`]. Any other base, options or document yields a complete layout, so
+    /// a caller can always recover by passing no base.
+    pub fn layout_update(
+        &mut self,
+        options_json: &str,
+        expected_revision: Option<&str>,
+        base_revision: Option<&str>,
+    ) -> Result<String, EngineError> {
+        self.ensure_layout(options_json, expected_revision)?;
+        let cached = self
             .layout_state
             .cached
             .as_ref()
-            .expect("layout prepared above")
-            .json
-            .clone())
+            .expect("layout prepared above");
+        let layout = &cached.layout;
+        let base = self.layout_state.delivered.as_ref().filter(|delivered| {
+            base_revision == Some(delivered.revision.as_str())
+                && delivered.options == cached.options
+                && layout.outlines.starts_with(&delivered.layout.outlines)
+        });
+        let retained = base.map_or(0, |base| base.layout.outlines.len());
+        let json = bounded_json(&LayoutUpdate {
+            session_id: &self.session_id,
+            revision: &cached.revision,
+            document_id: self.session.document().id().as_str(),
+            base_revision: base.map(|base| base.revision.as_str()),
+            retained_outlines: retained,
+            layout: LayoutChanges {
+                document_id: &layout.document_id,
+                font_catalog_id: &layout.font_catalog_id,
+                units_per_point: layout.units_per_point,
+                pages: layout
+                    .pages
+                    .iter()
+                    .enumerate()
+                    .map(|(index, page)| {
+                        let kept = base.and_then(|base| base.layout.pages.get(index));
+                        (kept != Some(page)).then(|| page_view(page))
+                    })
+                    .collect(),
+                outlines: &layout.outlines[retained..],
+                diagnostics: &layout.diagnostics,
+            },
+        })?;
+        self.layout_state.delivered = Some(DeliveredLayout {
+            revision: cached.revision.clone(),
+            options: cached.options.clone(),
+            layout: Rc::clone(layout),
+        });
+        Ok(json)
     }
 
     fn ensure_layout(
@@ -187,32 +404,13 @@ impl BrowserEngine {
             .as_mut()
             .expect("the layout engine was initialized above");
         let layout = engine
-            .layout_document(self.session.document(), &options)
+            .layout_session(self.session.document(), &options)
             .map_err(|error| EngineError::new(error.code(), error.to_string()))?;
-        let view = LayoutView {
-            session_id: &self.session_id,
-            revision: &revision,
-            document_id: self.session.document().id().as_str(),
-            layout: &layout,
-        };
-        let mut output = LayoutOutput::default();
-        serde_json::to_writer(&mut output, &view).map_err(|error| {
-            if output.exceeded {
-                EngineError::new(
-                    "layout_too_large",
-                    "The computed layout exceeds the 32 MiB response limit.",
-                )
-            } else {
-                EngineError::new("layout_failed", error.to_string())
-            }
-        })?;
-        let json =
-            String::from_utf8(output.bytes).expect("the JSON serializer produces valid UTF-8");
         self.layout_state.cached = Some(CachedLayout {
             revision,
             options: normalized,
-            json,
-            layout,
+            json: None,
+            layout: Rc::new(layout),
         });
         Ok(())
     }
